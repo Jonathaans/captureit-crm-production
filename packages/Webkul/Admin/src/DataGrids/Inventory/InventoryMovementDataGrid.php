@@ -117,26 +117,26 @@ class InventoryMovementDataGrid extends DataGrid
     public function prepareColumns(): void
     {
         $this->addColumn([
-            'index'      => 'occurred_at',
-            'label'      => 'Date / Time',
-            'type'       => 'datetime',
+            'index' => 'occurred_at',
+            'label' => 'Date / Time',
+            'type' => 'datetime',
             'searchable' => false,
-            'sortable'   => true,
+            'sortable' => true,
             'filterable' => true,
-            'closure'    => fn ($row) => date(
+            'closure' => fn ($row) => date(
                 'd M Y H:i',
                 strtotime((string) $row->occurred_at)
             ),
         ]);
 
         $this->addColumn([
-            'index'      => 'item_name',
-            'label'      => 'Inventory Item',
-            'type'       => 'string',
+            'index' => 'item_name',
+            'label' => 'Inventory Item',
+            'type' => 'string',
             'searchable' => true,
-            'sortable'   => true,
+            'sortable' => true,
             'filterable' => true,
-            'closure'    => fn ($row) => sprintf(
+            'closure' => fn ($row) => sprintf(
                 '%s — %s',
                 e($row->item_code),
                 e($row->item_name)
@@ -144,23 +144,23 @@ class InventoryMovementDataGrid extends DataGrid
         ]);
 
         $this->addColumn([
-            'index'      => 'asset_code',
-            'label'      => 'Asset',
-            'type'       => 'string',
+            'index' => 'asset_code',
+            'label' => 'Asset',
+            'type' => 'string',
             'searchable' => true,
-            'sortable'   => true,
+            'sortable' => true,
             'filterable' => true,
-            'closure'    => fn ($row) => $row->asset_code ?: '-',
+            'closure' => fn ($row) => $row->asset_code ?: '-',
         ]);
 
         $this->addColumn([
-            'index'              => 'movement_type',
-            'label'              => 'Movement',
-            'type'               => 'string',
-            'searchable'         => false,
-            'sortable'           => true,
-            'filterable'         => true,
-            'filterable_type'    => 'dropdown',
+            'index' => 'movement_type',
+            'label' => 'Movement',
+            'type' => 'string',
+            'searchable' => false,
+            'sortable' => true,
+            'filterable' => true,
+            'filterable_type' => 'dropdown',
             'filterable_options' => [
                 ['label' => 'Opening', 'value' => 'opening'],
                 ['label' => 'Stock In', 'value' => 'stock_in'],
@@ -180,6 +180,7 @@ class InventoryMovementDataGrid extends DataGrid
                 ['label' => 'Maintenance Started', 'value' => 'maintenance_started'],
                 ['label' => 'Maintenance Completed', 'value' => 'maintenance_completed'],
                 ['label' => 'Asset Retired', 'value' => 'asset_retired'],
+                ['label' => 'Manual Asset Edit', 'value' => 'asset_adjustment'],
                 ['label' => 'Stock Opname Missing', 'value' => 'stock_opname_missing'],
                 // MISSING_ASSET_RECOVERY_V1_MOVEMENT
                 /* INVENTORY_MISSING_RECOVERY_MOVEMENT_V1 */
@@ -194,13 +195,13 @@ class InventoryMovementDataGrid extends DataGrid
         ]);
 
         $this->addColumn([
-            'index'      => 'quantity',
-            'label'      => 'Qty',
-            'type'       => 'string',
+            'index' => 'quantity',
+            'label' => 'Qty',
+            'type' => 'string',
             'searchable' => false,
-            'sortable'   => true,
+            'sortable' => true,
             'filterable' => false,
-            'closure'    => function ($row) {
+            'closure' => function ($row) {
                 $qty = rtrim(
                     rtrim(
                         number_format(
@@ -219,13 +220,13 @@ class InventoryMovementDataGrid extends DataGrid
         ]);
 
         $this->addColumn([
-            'index'      => 'status_change',
-            'label'      => 'Status Change',
-            'type'       => 'string',
+            'index' => 'status_change',
+            'label' => 'Status Change',
+            'type' => 'string',
             'searchable' => false,
-            'sortable'   => false,
+            'sortable' => false,
             'filterable' => false,
-            'closure'    => function ($row) {
+            'closure' => function ($row) {
                 if (! $row->from_status && ! $row->to_status) {
                     return '-';
                 }
@@ -239,13 +240,13 @@ class InventoryMovementDataGrid extends DataGrid
         ]);
 
         $this->addColumn([
-            'index'              => 'reference_type',
-            'label'              => 'Reference Type',
-            'type'               => 'string',
-            'searchable'         => false,
-            'sortable'           => true,
-            'filterable'         => true,
-            'filterable_type'    => 'dropdown',
+            'index' => 'reference_type',
+            'label' => 'Reference Type',
+            'type' => 'string',
+            'searchable' => false,
+            'sortable' => true,
+            'filterable' => true,
+            'filterable_type' => 'dropdown',
             'filterable_options' => [
                 ['label' => 'Surat Jalan', 'value' => 'delivery_order'],
                 ['label' => 'Penggunaan Consumable', 'value' => 'consumable_usage'],
@@ -253,6 +254,7 @@ class InventoryMovementDataGrid extends DataGrid
                 ['label' => 'Missing Recovery', 'value' => 'missing_recovery'],
                 ['label' => 'Maintenance', 'value' => 'maintenance'],
                 ['label' => 'Manual Stock Movement', 'value' => 'manual_stock_movement'],
+                ['label' => 'Manual Asset Edit', 'value' => 'asset_adjustment'],
                 ['label' => 'Opening', 'value' => 'opening'],
             ],
             'closure' => fn ($row) => $this->referenceTypeBadge(
@@ -261,43 +263,43 @@ class InventoryMovementDataGrid extends DataGrid
         ]);
 
         $this->addColumn([
-            'index'      => 'reference_number',
-            'label'      => 'Reference',
-            'type'       => 'string',
+            'index' => 'reference_number',
+            'label' => 'Reference',
+            'type' => 'string',
             'searchable' => true,
-            'sortable'   => true,
+            'sortable' => true,
             'filterable' => true,
-            'closure'    => fn ($row) => $this->referenceLink($row),
+            'closure' => fn ($row) => $this->referenceLink($row),
         ]);
 
         $this->addColumn([
-            'index'      => 'performed_by_name',
-            'label'      => 'Performed By',
-            'type'       => 'string',
+            'index' => 'performed_by_name',
+            'label' => 'Performed By',
+            'type' => 'string',
             'searchable' => false,
-            'sortable'   => true,
+            'sortable' => true,
             'filterable' => false,
-            'closure'    => fn ($row) => $row->performed_by_name ?: 'System / Migration',
+            'closure' => fn ($row) => $row->performed_by_name ?: 'System / Migration',
         ]);
 
         $this->addColumn([
-            'index'      => 'warehouse_name',
-            'label'      => 'Warehouse',
-            'type'       => 'string',
+            'index' => 'warehouse_name',
+            'label' => 'Warehouse',
+            'type' => 'string',
             'searchable' => false,
-            'sortable'   => false,
+            'sortable' => false,
             'filterable' => false,
-            'closure'    => fn ($row) => $row->warehouse_name ?: '-',
+            'closure' => fn ($row) => $row->warehouse_name ?: '-',
         ]);
 
         $this->addColumn([
-            'index'      => 'notes',
-            'label'      => 'Notes',
-            'type'       => 'string',
+            'index' => 'notes',
+            'label' => 'Notes',
+            'type' => 'string',
             'searchable' => false,
-            'sortable'   => false,
+            'sortable' => false,
             'filterable' => false,
-            'closure'    => fn ($row) => $row->notes ?: '-',
+            'closure' => fn ($row) => e($row->notes ?: '-'),
         ]);
     }
 
@@ -315,13 +317,14 @@ class InventoryMovementDataGrid extends DataGrid
     private function referenceTypeBadge(string $referenceType): string
     {
         $types = [
-            'delivery_order'        => ['SURAT JALAN', '#fff7ed', '#c2410c'],
-            'consumable_usage'      => ['PENGGUNAAN CONSUMABLE', '#ecfeff', '#0e7490'],
-            'stock_opname'          => ['STOCK OPNAME', '#ecfeff', '#0e7490'],
-            'missing_recovery'      => ['MISSING RECOVERY', '#dcfce7', '#15803d'],
-            'maintenance'           => ['MAINTENANCE', '#f3e8ff', '#7e22ce'],
+            'delivery_order' => ['SURAT JALAN', '#fff7ed', '#c2410c'],
+            'consumable_usage' => ['PENGGUNAAN CONSUMABLE', '#ecfeff', '#0e7490'],
+            'stock_opname' => ['STOCK OPNAME', '#ecfeff', '#0e7490'],
+            'missing_recovery' => ['MISSING RECOVERY', '#dcfce7', '#15803d'],
+            'maintenance' => ['MAINTENANCE', '#f3e8ff', '#7e22ce'],
             'manual_stock_movement' => ['MANUAL', '#f3f4f6', '#4b5563'],
-            'opening'               => ['OPENING', '#e0f2fe', '#0369a1'],
+            'asset_adjustment' => ['MANUAL ASSET EDIT', '#eef2ff', '#4338ca'],
+            'opening' => ['OPENING', '#e0f2fe', '#0369a1'],
         ];
 
         [$label, $background, $color] = $types[$referenceType]
@@ -357,6 +360,12 @@ class InventoryMovementDataGrid extends DataGrid
             return '-';
         }
 
+        if ($row->reference_type === 'asset_adjustment' && ! empty($row->reference_id)
+            && bouncer()->hasPermission('inventory.assets.edit')) {
+            return sprintf('<a href="%s" class="text-blue-600 underline">%s</a>',
+                e(route('admin.inventory.assets.edit', $row->reference_id)), e($referenceNumber));
+        }
+
         if (
             $row->reference_type === 'delivery_order'
             && ! empty($row->reference_id)
@@ -384,28 +393,29 @@ class InventoryMovementDataGrid extends DataGrid
     private function movementBadge(string $movementType): string
     {
         $labels = [
-            'opening'        => ['OPENING', '#e0f2fe', '#0369a1'],
-            'stock_in'       => ['STOCK IN', '#dcfce7', '#15803d'],
-            'stock_out'      => ['STOCK OUT', '#ffedd5', '#c2410c'],
-            'adjustment_in'  => ['ADJ. IN', '#d1fae5', '#047857'],
+            'opening' => ['OPENING', '#e0f2fe', '#0369a1'],
+            'stock_in' => ['STOCK IN', '#dcfce7', '#15803d'],
+            'stock_out' => ['STOCK OUT', '#ffedd5', '#c2410c'],
+            'adjustment_in' => ['ADJ. IN', '#d1fae5', '#047857'],
             'adjustment_out' => ['ADJ. OUT', '#fee2e2', '#b91c1c'],
-            'allocated'      => ['ALLOCATED', '#fef3c7', '#a16207'],
-            'released'       => ['RELEASED', '#f3f4f6', '#4b5563'],
-            'picked'         => ['PICKED', '#dbeafe', '#1d4ed8'],
-            'out'            => ['OUT', '#e0e7ff', '#4338ca'],
+            'allocated' => ['ALLOCATED', '#fef3c7', '#a16207'],
+            'released' => ['RELEASED', '#f3f4f6', '#4b5563'],
+            'picked' => ['PICKED', '#dbeafe', '#1d4ed8'],
+            'out' => ['OUT', '#e0e7ff', '#4338ca'],
             'return_pending' => ['RETURN PENDING', '#ffedd5', '#c2410c'],
-            'returned'       => ['RETURNED', '#dcfce7', '#15803d'],
-            'damaged'        => ['DAMAGED', '#fee2e2', '#b91c1c'],
-            'missing'        => ['MISSING', '#fee2e2', '#991b1b'],
-            'maintenance'    => ['MAINTENANCE', '#f3e8ff', '#7e22ce'],
-            'retired'                     => ['RETIRED', '#f3f4f6', '#4b5563'],
-            'maintenance_started'         => ['MAINT. START', '#f3e8ff', '#7e22ce'],
-            'maintenance_completed'       => ['MAINT. DONE', '#dcfce7', '#15803d'],
-            'asset_retired'               => ['ASSET RETIRED', '#f3f4f6', '#4b5563'],
+            'returned' => ['RETURNED', '#dcfce7', '#15803d'],
+            'damaged' => ['DAMAGED', '#fee2e2', '#b91c1c'],
+            'missing' => ['MISSING', '#fee2e2', '#991b1b'],
+            'maintenance' => ['MAINTENANCE', '#f3e8ff', '#7e22ce'],
+            'retired' => ['RETIRED', '#f3f4f6', '#4b5563'],
+            'maintenance_started' => ['MAINT. START', '#f3e8ff', '#7e22ce'],
+            'maintenance_completed' => ['MAINT. DONE', '#dcfce7', '#15803d'],
+            'asset_retired' => ['ASSET RETIRED', '#f3f4f6', '#4b5563'],
+            'asset_adjustment' => ['MANUAL ASSET EDIT', '#eef2ff', '#4338ca'],
             'missing_recovered' => ['MISSING RECOVERED', '#dcfce7', '#15803d'],
-            'stock_opname_missing'        => ['OPNAME MISSING', '#fee2e2', '#991b1b'],
-            'stock_opname_found'          => ['OPNAME FOUND', '#dcfce7', '#15803d'],
-            'stock_opname_adjustment_in'  => ['OPNAME ADJ. IN', '#d1fae5', '#047857'],
+            'stock_opname_missing' => ['OPNAME MISSING', '#fee2e2', '#991b1b'],
+            'stock_opname_found' => ['OPNAME FOUND', '#dcfce7', '#15803d'],
+            'stock_opname_adjustment_in' => ['OPNAME ADJ. IN', '#d1fae5', '#047857'],
             'stock_opname_adjustment_out' => ['OPNAME ADJ. OUT', '#fee2e2', '#b91c1c'],
         ];
 

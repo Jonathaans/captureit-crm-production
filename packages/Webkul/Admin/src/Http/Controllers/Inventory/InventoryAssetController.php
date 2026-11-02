@@ -7,12 +7,14 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Webkul\Admin\DataGrids\Inventory\InventoryAssetDataGrid;
 use Webkul\Admin\Http\Controllers\Controller;
 use Webkul\Warehouse\Models\InventoryAsset;
 use Webkul\Warehouse\Models\InventoryItem;
 use Webkul\Warehouse\Models\InventoryStockMovement;
+use Webkul\Warehouse\Services\InventoryAssetEditService;
 use Webkul\Warehouse\Services\QrCodeService;
 
 class InventoryAssetController extends Controller
@@ -163,7 +165,7 @@ class InventoryAssetController extends Controller
             $qrCodeService->svg($qrPayload),
             200,
             [
-                'Content-Type'  => 'image/svg+xml; charset=UTF-8',
+                'Content-Type' => 'image/svg+xml; charset=UTF-8',
                 'Cache-Control' => 'private, no-store, max-age=0',
             ]
         );
@@ -546,9 +548,9 @@ class InventoryAssetController extends Controller
                 'required',
                 Rule::in(['good', 'fair', 'damaged']),
             ],
-            'purchase_date'  => ['nullable', 'date'],
+            'purchase_date' => ['nullable', 'date'],
             'purchase_price' => ['nullable', 'numeric', 'min:0'],
-            'notes'          => ['nullable', 'string'],
+            'notes' => ['nullable', 'string'],
         ]);
 
         $item = InventoryItem::query()
@@ -572,36 +574,36 @@ class InventoryAssetController extends Controller
                 : 'available';
 
             $asset = InventoryAsset::create([
-                'inventory_item_id'     => $item->id,
-                'asset_code'            => $assetCode,
-                'barcode_value'         => $barcodeValue,
-                'serial_number'         => ! empty($validated['serial_number'])
+                'inventory_item_id' => $item->id,
+                'asset_code' => $assetCode,
+                'barcode_value' => $barcodeValue,
+                'serial_number' => ! empty($validated['serial_number'])
                     ? trim($validated['serial_number'])
                     : null,
-                'warehouse_id'          => $item->warehouse_id,
+                'warehouse_id' => $item->warehouse_id,
                 'warehouse_location_id' => $item->warehouse_location_id,
-                'status'                => $status,
-                'condition'             => $condition,
-                'purchase_date'         => $validated['purchase_date'] ?? null,
-                'purchase_price'        => $validated['purchase_price'] ?? null,
-                'notes'                 => $validated['notes'] ?? null,
+                'status' => $status,
+                'condition' => $condition,
+                'purchase_date' => $validated['purchase_date'] ?? null,
+                'purchase_price' => $validated['purchase_price'] ?? null,
+                'notes' => $validated['notes'] ?? null,
             ]);
 
             InventoryStockMovement::create([
-                'inventory_item_id'     => $item->id,
-                'inventory_asset_id'    => $asset->id,
-                'warehouse_id'          => $asset->warehouse_id,
+                'inventory_item_id' => $item->id,
+                'inventory_asset_id' => $asset->id,
+                'warehouse_id' => $asset->warehouse_id,
                 'warehouse_location_id' => $asset->warehouse_location_id,
-                'movement_type'         => 'opening',
-                'quantity'              => 1,
-                'from_status'           => null,
-                'to_status'             => $status,
-                'reference_type'        => 'asset_registration',
-                'reference_id'          => $asset->id,
-                'reference_number'      => $asset->asset_code,
-                'performed_by'          => auth()->guard('user')->id(),
-                'notes'                 => 'Initial asset registration.',
-                'occurred_at'            => now(),
+                'movement_type' => 'opening',
+                'quantity' => 1,
+                'from_status' => null,
+                'to_status' => $status,
+                'reference_type' => 'asset_registration',
+                'reference_id' => $asset->id,
+                'reference_number' => $asset->asset_code,
+                'performed_by' => auth()->guard('user')->id(),
+                'notes' => 'Initial asset registration.',
+                'occurred_at' => now(),
             ]);
 
             return $asset;
@@ -618,7 +620,7 @@ class InventoryAssetController extends Controller
         );
     }
 
-    public function edit(int $id): View
+    public function edit(int $id, InventoryAssetEditService $editor): View
     {
         $asset = InventoryAsset::with([
             'item',
@@ -636,62 +638,25 @@ class InventoryAssetController extends Controller
 
         return view(
             'admin::inventory.assets.edit',
-            compact(
+            $editor->context($asset) + compact(
                 'asset',
                 'activeMaintenance'
             )
         );
     }
 
-    public function update(Request $request, int $id): RedirectResponse
+    public function update(Request $request, int $id, InventoryAssetEditService $editor): RedirectResponse
     {
-        $asset = InventoryAsset::findOrFail($id);
+        abort_unless(auth()->guard('user')->check() && bouncer()->hasPermission('inventory.assets.edit'), 403);
+        try {
+            $asset = $editor->save($id, $request->all(), (int) auth()->guard('user')->id());
+        } catch (ValidationException $e) {
+            if (isset($e->errors()['asset_revision'])) {
+                return redirect()->route('admin.inventory.assets.edit', $id)->withErrors($e->errors())->withInput([]);
+            }
 
-        $validated = $request->validate([
-            'asset_code' => [
-                'required',
-                'string',
-                'max:50',
-                Rule::unique('inventory_assets', 'asset_code')
-                    ->ignore($asset->id),
-            ],
-            'barcode_value' => [
-                'nullable',
-                'string',
-                'max:100',
-                Rule::unique('inventory_assets', 'barcode_value')
-                    ->ignore($asset->id),
-            ],
-            'serial_number' => [
-                'nullable',
-                'string',
-                'max:150',
-                Rule::unique('inventory_assets', 'serial_number')
-                    ->ignore($asset->id),
-            ],
-            'purchase_date'  => ['nullable', 'date'],
-            'purchase_price' => ['nullable', 'numeric', 'min:0'],
-            'notes'          => ['nullable', 'string'],
-        ]);
-
-        $assetCode = trim($validated['asset_code']);
-
-        $barcodeValue = trim((string) ($validated['barcode_value'] ?? ''));
-
-        if ($barcodeValue === '') {
-            $barcodeValue = $assetCode;
+            throw $e;
         }
-
-        $asset->update([
-            'asset_code'     => $assetCode,
-            'barcode_value'  => $barcodeValue,
-            'serial_number'  => ! empty($validated['serial_number'])
-                ? trim($validated['serial_number'])
-                : null,
-            'purchase_date'  => $validated['purchase_date'] ?? null,
-            'purchase_price' => $validated['purchase_price'] ?? null,
-            'notes'          => $validated['notes'] ?? null,
-        ]);
 
         session()->flash(
             'success',
@@ -703,6 +668,7 @@ class InventoryAssetController extends Controller
             $asset->id
         );
     }
+
     /**
      * MISSING_ASSET_RECOVERY_V1
      *
@@ -711,9 +677,9 @@ class InventoryAssetController extends Controller
      * inventory movement. Active Delivery Order allocations block recovery.
      */
     public function recover(
-        \Illuminate\Http\Request $request,
+        Request $request,
         int $id
-    ): \Illuminate\Http\RedirectResponse {
+    ): RedirectResponse {
         if (
             function_exists('bouncer')
             && ! bouncer()->hasPermission('inventory.assets.edit')
@@ -724,7 +690,7 @@ class InventoryAssetController extends Controller
         $validated = $request->validate([
             'recovery_status' => [
                 'required',
-                \Illuminate\Validation\Rule::in([
+                Rule::in([
                     'available',
                     'damaged',
                 ]),
@@ -736,13 +702,13 @@ class InventoryAssetController extends Controller
             ],
         ]);
 
-        \Illuminate\Support\Facades\DB::transaction(
+        DB::transaction(
             function () use (
                 $id,
                 $validated
             ): void {
                 $asset =
-                    \Webkul\Warehouse\Models\InventoryAsset::query()
+                    InventoryAsset::query()
                         ->lockForUpdate()
                         ->findOrFail($id);
 
@@ -750,14 +716,13 @@ class InventoryAssetController extends Controller
                     strtolower((string) $asset->status)
                     !== 'missing'
                 ) {
-                    throw \Illuminate\Validation\ValidationException::withMessages([
-                        'recovery_status' =>
-                            'Hanya asset berstatus MISSING yang dapat dipulihkan.',
+                    throw ValidationException::withMessages([
+                        'recovery_status' => 'Hanya asset berstatus MISSING yang dapat dipulihkan.',
                     ]);
                 }
 
                 $hasActiveAllocation =
-                    \Illuminate\Support\Facades\DB::table(
+                    DB::table(
                         'delivery_order_inventory_allocations'
                     )
                         ->where(
@@ -774,9 +739,8 @@ class InventoryAssetController extends Controller
                         ->exists();
 
                 if ($hasActiveAllocation) {
-                    throw \Illuminate\Validation\ValidationException::withMessages([
-                        'recovery_status' =>
-                            'Asset masih memiliki allocation / Delivery Order aktif. '
+                    throw ValidationException::withMessages([
+                        'recovery_status' => 'Asset masih memiliki allocation / Delivery Order aktif. '
                             .'Selesaikan transaksi tersebut sebelum recovery.',
                     ]);
                 }
@@ -808,55 +772,41 @@ class InventoryAssetController extends Controller
 
                 $asset->save();
 
-                \Webkul\Warehouse\Models\InventoryStockMovement::query()
+                InventoryStockMovement::query()
                     ->create([
-                        'inventory_item_id' =>
-                            $asset->inventory_item_id,
+                        'inventory_item_id' => $asset->inventory_item_id,
 
-                        'inventory_asset_id' =>
-                            $asset->id,
+                        'inventory_asset_id' => $asset->id,
 
-                        'warehouse_id' =>
-                            $asset->warehouse_id,
+                        'warehouse_id' => $asset->warehouse_id,
 
-                        'warehouse_location_id' =>
-                            $asset->warehouse_location_id,
+                        'warehouse_location_id' => $asset->warehouse_location_id,
 
-                        'movement_type' =>
-                            'missing_recovered',
+                        'movement_type' => 'missing_recovered',
 
-                        'quantity' =>
-                            1,
+                        'quantity' => 1,
 
-                        'from_status' =>
-                            $fromStatus,
+                        'from_status' => $fromStatus,
 
-                        'to_status' =>
-                            $toStatus,
+                        'to_status' => $toStatus,
 
-                        'reference_type' =>
-                            'asset_recovery',
+                        'reference_type' => 'asset_recovery',
 
-                        'reference_id' =>
-                            $asset->id,
+                        'reference_id' => $asset->id,
 
-                        'reference_number' =>
-                            $asset->asset_code,
+                        'reference_number' => $asset->asset_code,
 
-                        'performed_by' =>
-                            auth()
-                                ->guard('user')
-                                ->id(),
+                        'performed_by' => auth()
+                            ->guard('user')
+                            ->id(),
 
-                        'notes' =>
-                            trim(
-                                (string) $validated[
-                                    'recovery_notes'
-                                ]
-                            ),
+                        'notes' => trim(
+                            (string) $validated[
+                                'recovery_notes'
+                            ]
+                        ),
 
-                        'occurred_at' =>
-                            now(),
+                        'occurred_at' => now(),
                     ]);
             }
         );
