@@ -99,6 +99,8 @@ class InventoryMaintenanceService
             $repairCost,
             $performedBy
         ) {
+            // All lifecycle writers lock the physical asset before its maintenance row.
+            $asset = InventoryAsset::query()->lockForUpdate()->findOrFail($maintenance->inventory_asset_id);
             $maintenance = InventoryAssetMaintenance::query()
                 ->lockForUpdate()
                 ->findOrFail($maintenance->id);
@@ -115,9 +117,9 @@ class InventoryMaintenanceService
                 ]);
             }
 
-            $asset = InventoryAsset::query()
-                ->lockForUpdate()
-                ->findOrFail($maintenance->inventory_asset_id);
+            if ((int) $maintenance->inventory_asset_id !== (int) $asset->id) {
+                throw ValidationException::withMessages(['maintenance' => 'Referensi asset maintenance berubah. Muat ulang maintenance.']);
+            }
 
             if ($asset->status !== 'maintenance') {
                 throw ValidationException::withMessages([
@@ -177,6 +179,7 @@ class InventoryMaintenanceService
         ?int $performedBy
     ): InventoryAssetMaintenance {
         return DB::transaction(function () use ($maintenance, $retirementReason, $performedBy) {
+            $asset = InventoryAsset::query()->lockForUpdate()->findOrFail($maintenance->inventory_asset_id);
             $maintenance = InventoryAssetMaintenance::query()
                 ->lockForUpdate()
                 ->findOrFail($maintenance->id);
@@ -187,9 +190,9 @@ class InventoryMaintenanceService
                 ]);
             }
 
-            $asset = InventoryAsset::query()
-                ->lockForUpdate()
-                ->findOrFail($maintenance->inventory_asset_id);
+            if ((int) $maintenance->inventory_asset_id !== (int) $asset->id) {
+                throw ValidationException::withMessages(['maintenance' => 'Referensi asset maintenance berubah. Muat ulang maintenance.']);
+            }
 
             if ($asset->status !== 'maintenance') {
                 throw ValidationException::withMessages([

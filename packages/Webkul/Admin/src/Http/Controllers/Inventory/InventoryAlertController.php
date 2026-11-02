@@ -151,8 +151,7 @@ class InventoryAlertController extends Controller
                 );
 
                 foreach (
-                    $data['alerts']
-                    as $alert
+                    $data['alerts'] as $alert
                 ) {
                     fputcsv(
                         $handle,
@@ -329,6 +328,10 @@ class InventoryAlertController extends Controller
             ->where('return_notes', '<>', '')
             ->groupBy('inventory_asset_id');
 
+        $latestDamageMovements = DB::table('inventory_stock_movements')
+            ->select('inventory_asset_id', DB::raw('MAX(id) as movement_id'))
+            ->whereNotNull('inventory_asset_id')->where('to_status', 'damaged')->groupBy('inventory_asset_id');
+
         $problemAssets = DB::table('inventory_assets')
             ->join(
                 'inventory_items',
@@ -363,6 +366,9 @@ class InventoryAlertController extends Controller
                 '=',
                 'damage_allocations.delivery_order_id'
             )
+            ->leftJoinSub($latestDamageMovements, 'latest_damage_movement', fn ($join) => $join
+                ->on('latest_damage_movement.inventory_asset_id', '=', 'inventory_assets.id'))
+            ->leftJoin('inventory_stock_movements as damage_movements', 'damage_movements.id', '=', 'latest_damage_movement.movement_id')
             ->whereIn(
                 'inventory_assets.status',
                 [
@@ -383,6 +389,10 @@ class InventoryAlertController extends Controller
                 'damage_allocations.return_notes as damage_reason',
                 'damage_allocations.checked_in_at as damage_recorded_at',
                 'damage_delivery_orders.delivery_order_number as damage_reference',
+                'damage_movements.reference_type as damage_movement_source',
+                'damage_movements.notes as damage_movement_notes',
+                'damage_movements.reference_number as damage_movement_reference',
+                'damage_movements.occurred_at as damage_movement_date',
             ])
             ->orderByDesc(
                 'inventory_assets.updated_at'
@@ -452,9 +462,9 @@ class InventoryAlertController extends Controller
                             ?: '-'
                         )
                     ),
-                'damage_reason' => trim((string) ($asset->damage_reason ?? '')) ?: null,
-                'damage_reference' => trim((string) ($asset->damage_reference ?? '')) ?: null,
-                'damage_recorded_at' => $this->carbon($asset->damage_recorded_at ?? null),
+                'damage_reason' => trim((string) ($asset->damage_movement_source === 'asset_adjustment' ? $asset->damage_movement_notes : $asset->damage_reason)) ?: null,
+                'damage_reference' => trim((string) ($asset->damage_movement_source === 'asset_adjustment' ? $asset->damage_movement_reference : $asset->damage_reference)) ?: null,
+                'damage_recorded_at' => $this->carbon($asset->damage_movement_source === 'asset_adjustment' ? $asset->damage_movement_date : $asset->damage_recorded_at),
                 'recommended_action' => $action,
                 'updated_at' => $this->carbon(
                     $asset->updated_at

@@ -10,6 +10,7 @@
     >
         @csrf
         @method('PUT')
+        <input type="hidden" name="asset_revision" value="{{ $assetRevision }}">
 
         <div class="flex items-center justify-between gap-4 max-sm:flex-wrap">
             <div>
@@ -118,8 +119,66 @@
 
         <div class="grid gap-4 rounded-lg border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
             <div class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
-                Status dan Condition tidak diedit langsung dari halaman ini.
-                Perubahan operasional dilakukan melalui Return dan Maintenance workflow agar audit trail tetap terjaga.
+                Status dan Condition dapat dikoreksi manual dengan alasan perubahan.
+                Perubahan tercatat pada Inventory Movements beserta kondisi sebelum/sesudah dan petugasnya.
+                Status alokasi / keluar / proses return tetap mengikuti Surat Jalan aktif.
+            </div>
+
+            @if ($activeAllocations->isNotEmpty())
+                <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                    Asset masih terikat Surat Jalan:
+                    @foreach ($activeAllocations as $allocation)
+                        @if (bouncer()->hasPermission('delivery-orders.view'))
+                            <a class="underline" href="{{ route('admin.delivery-orders.show', $allocation->delivery_order_id) }}">{{ $allocation->deliveryOrder?->delivery_order_number ?: '#'.$allocation->delivery_order_id }}</a>
+                        @else
+                            {{ $allocation->deliveryOrder?->delivery_order_number ?: '#'.$allocation->delivery_order_id }}
+                        @endif
+                        ({{ strtoupper($allocation->status) }}){{ $loop->last ? '.' : ',' }}
+                    @endforeach
+                    Gunakan alokasi atau return pada Surat Jalan tersebut untuk mengubah ketersediaan dan hasil pemeriksaan barang.
+                </div>
+            @endif
+
+            <div class="grid grid-cols-2 gap-4 max-md:grid-cols-1">
+                <div>
+                    <label for="asset-status" class="mb-1.5 block text-sm font-medium">Status *</label>
+                    <select id="asset-status" name="status" required class="w-full rounded-md border px-3 py-2 dark:border-gray-800 dark:bg-gray-900">
+                        @foreach (['available', 'damaged', 'missing', 'maintenance', 'retired', 'allocated', 'picked', 'out', 'return_pending'] as $status)
+                            @php
+                                $operational = in_array($status, ['allocated', 'picked', 'out', 'return_pending']);
+                                $selectable = ! $operational || $status === $asset->status || $activeAllocations->contains('status', $status);
+                                if ($status !== $asset->status) {
+                                    if ($status === 'maintenance' && ! $activeMaintenance && ! bouncer()->hasPermission('inventory.maintenance.start')) $selectable = false;
+                                    if ($status === 'retired' && ! bouncer()->hasPermission('inventory.maintenance.retire')) $selectable = false;
+                                    if ($activeMaintenance && $status === 'available' && ! bouncer()->hasPermission('inventory.maintenance.complete')) $selectable = false;
+                                    if ($activeMaintenance && ! in_array($status, ['maintenance', 'available', 'retired'])) $selectable = false;
+                                    if ($activeAllocations->isNotEmpty() && ($activeAllocations->count() !== 1 || $activeAllocations->first()->status !== $status)) $selectable = false;
+                                }
+                            @endphp
+                            <option value="{{ $status }}" @selected(old('status', $asset->status) === $status) @disabled(! $selectable)>{{ ucwords(str_replace('_', ' ', $status)) }}{{ $operational ? ' — mengikuti Surat Jalan' : '' }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label for="asset-condition" class="mb-1.5 block text-sm font-medium">Condition *</label>
+                    @if ($activeAllocations->isNotEmpty())<input type="hidden" name="condition" value="{{ $asset->condition }}">@endif
+                    <select id="asset-condition" name="condition" required @disabled($activeAllocations->isNotEmpty()) class="w-full rounded-md border px-3 py-2 dark:border-gray-800 dark:bg-gray-900">
+                        @foreach (['good', 'fair', 'damaged'] as $condition)
+                            <option value="{{ $condition }}" @selected(old('condition', $asset->condition) === $condition)>{{ ucfirst($condition) }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
+            <p class="text-sm text-gray-600 dark:text-gray-300">
+                Available memakai kondisi Good / Fair; Damaged dan Retired memakai kondisi Damaged.
+                Memilih Maintenance membuat catatan perbaikan bila belum ada.
+                @if ($activeMaintenance)
+                    Maintenance aktif {{ $activeMaintenance->reference_number }} akan diselesaikan saat dipilih Available, atau ditutup sebagai Retired; biaya dan catatan sebelumnya dipertahankan.
+                @endif
+            </p>
+            <div>
+                <label for="asset-change-reason" class="mb-1.5 block text-sm font-medium">Alasan perubahan status / kondisi</label>
+                <textarea id="asset-change-reason" name="change_reason" rows="2" minlength="5" maxlength="2000" class="w-full rounded-md border px-3 py-2 dark:border-gray-800 dark:bg-gray-900" placeholder="Wajib jika status atau kondisi berubah. Contoh: pemeriksaan fisik menunjukkan kerusakan pada kabel.">{{ old('change_reason') }}</textarea>
             </div>
 
             <div class="grid grid-cols-2 gap-4 max-md:grid-cols-1">
@@ -221,6 +280,22 @@
             </div>
         </div>
     </form>
+
+    @if ($manualChanges->isNotEmpty())
+        <section class="mt-4 rounded-lg border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">
+            <h2 class="text-lg font-bold">Riwayat perubahan manual</h2>
+            @foreach ($manualChanges as $movement)
+                <div class="mt-3 rounded-md border p-3 dark:border-gray-800">
+                    <p class="font-semibold">{{ strtoupper($movement->from_status) }} → {{ strtoupper($movement->to_status) }}</p>
+                    <p class="mt-1 text-xs text-gray-500">{{ $movement->occurred_at?->format('d M Y H:i') }} · {{ $movement->performedBy?->name ?: 'User #'.$movement->performed_by }}</p>
+                    <p class="mt-2 whitespace-pre-line text-sm">{{ $movement->notes }}</p>
+                </div>
+            @endforeach
+            @if (bouncer()->hasPermission('inventory.movements'))
+                <a class="mt-3 inline-block text-blue-600 underline" href="{{ route('admin.inventory.movements.index', ['inventory_asset_id' => $asset->id]) }}">Buka seluruh inventory movement</a>
+            @endif
+        </section>
+    @endif
 
     @if ($asset->maintenances->isNotEmpty())
         <div class="mt-4 rounded-lg border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-gray-900">

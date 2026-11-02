@@ -566,8 +566,7 @@ class InventoryStockOpnameService
                 ->get();
 
             foreach (
-                $entries->where('entry_type', 'quantity')
-                as $entry
+                $entries->where('entry_type', 'quantity') as $entry
             ) {
                 if ($entry->actual_quantity === null) {
                     throw ValidationException::withMessages([
@@ -634,8 +633,7 @@ class InventoryStockOpnameService
             }
 
             foreach (
-                $entries->where('entry_type', 'serialized')
-                as $entry
+                $entries->where('entry_type', 'serialized') as $entry
             ) {
                 if (! $entry->inventory_asset_id) {
                     continue;
@@ -664,6 +662,7 @@ class InventoryStockOpnameService
                         true
                     )
                     && $asset->status === $entry->expected_status
+                    && $asset->condition === $entry->expected_condition
                     && (int) $asset->warehouse_id
                         === (int) $session->warehouse_id
                 ) {
@@ -704,6 +703,7 @@ class InventoryStockOpnameService
                     $entry->scanned_at
                     && $entry->result === 'status_conflict'
                     && $asset->status === 'missing'
+                    && $asset->condition === $entry->expected_condition
                     && (int) $asset->warehouse_id
                         === (int) $session->warehouse_id
                 ) {
@@ -754,8 +754,9 @@ class InventoryStockOpnameService
                     $this->appendEntryNote(
                         $entry,
                         sprintf(
-                            'Finalize: tidak ada auto-correction. Current asset status %s. Perlu reconciliation workflow bila masih konflik.',
-                            strtoupper($asset->status)
+                            'Finalize: tidak ada auto-correction. Current asset status %s, condition %s. Perlu reconciliation workflow bila masih konflik.',
+                            strtoupper($asset->status),
+                            strtoupper($asset->condition)
                         )
                     );
                 }
