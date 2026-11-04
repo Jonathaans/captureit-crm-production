@@ -8,6 +8,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Webkul\Core\Support\BusinessUnit;
 use Webkul\Invoice\Models\Invoice;
+use Webkul\Invoice\Models\ProformaInvoice;
 use Webkul\User\Models\User;
 
 class FinanceSalesDashboardService
@@ -196,7 +197,7 @@ class FinanceSalesDashboardService
             .'FROM payments AS crm_dashboard_payments '
             .'WHERE crm_dashboard_payments.invoice_id = invoices.id '
             .'AND NOT EXISTS (SELECT 1 FROM payment_voids WHERE payment_voids.payment_id = crm_dashboard_payments.id)) '
-            .'< (COALESCE(invoices.grand_total, 0) - COALESCE(invoices.pph_amount, 0))'
+            .'< (COALESCE(invoices.grand_total, 0) - COALESCE(invoices.pph_amount, 0) - invoices.manual_settlement_amount)'
         );
     }
 
@@ -207,11 +208,11 @@ class FinanceSalesDashboardService
             .'WHERE crm_focus_payments.invoice_id = invoices.id '
             .'AND NOT EXISTS (SELECT 1 FROM payment_voids WHERE payment_voids.payment_id = crm_focus_payments.id))';
 
+        $creditedSql = '('.$paidSql.' + invoices.manual_settlement_amount)';
         match ($focus) {
-            'unpaid' => $query->whereRaw($paidSql.' <= 0'),
+            'unpaid' => $query->whereRaw($creditedSql.' <= 0'),
             'partial' => $query
-                ->whereRaw($paidSql.' > 0')
-                ->whereRaw($paidSql.' < (COALESCE(invoices.grand_total, 0) - COALESCE(invoices.pph_amount, 0))'),
+                ->whereRaw($creditedSql.' > 0'),
             'overdue' => $query
                 ->whereNotNull('invoices.due_at')
                 ->whereDate('invoices.due_at', '<', today()),
@@ -229,6 +230,7 @@ class FinanceSalesDashboardService
     {
         $query = $this->baseInvoiceQuery()
             ->where('invoices.billing_type', 'down_payment')
+            ->whereIn('invoices.status', ['unpaid', 'partial', 'paid'])
             ->whereNotNull('invoices.quote_id');
 
         $this->applyDimensions($query, $filters);
@@ -254,17 +256,15 @@ class FinanceSalesDashboardService
                     ->orWhereNotIn('event_status', ['cancel', 'cancelled', 'canceled']);
             })
             ->pluck('quote_id')
+            ->merge(ProformaInvoice::query()->whereIn('quote_id', $quoteIds)->where('status', 'issued')->pluck('quote_id'))
             ->map(fn ($id) => (int) $id)
             ->all();
 
         return $downPayments
             ->filter(function (Invoice $invoice) use ($blockedQuoteIds) {
-                $paid = (float) ($invoice->dashboard_paid_total ?? 0);
-                $outstanding = max(0, $invoice->cashPayable() - $paid);
                 $remaining = (float) ($invoice->remaining_amount_snapshot ?? 0);
 
-                return $outstanding <= 0.009
-                    && $remaining > 0.009
+                return $remaining > 0.009
                     && ! in_array((int) $invoice->quote_id, $blockedQuoteIds, true);
             })
             ->map(function (Invoice $invoice) {
@@ -294,6 +294,7 @@ class FinanceSalesDashboardService
         $invoiceValue = round((float) $invoice->grand_total, 2);
         $paid = round((float) ($invoice->dashboard_paid_total ?? 0), 2);
         $outstanding = round(max(0, $invoice->cashPayable() - $paid), 2);
+        $hasCredit = $paid + (float) $invoice->manual_settlement_amount > 0.009;
         $dueAt = $invoice->due_at ? Carbon::parse($invoice->due_at)->startOfDay() : null;
         $today = today()->startOfDay();
         $daysOverdue = $dueAt && $dueAt->lt($today)
@@ -324,8 +325,8 @@ class FinanceSalesDashboardService
             'invoice_value' => $invoiceValue,
             'paid' => $paid,
             'outstanding' => $outstanding,
-            'payment_status' => $paid <= 0.009 ? 'unpaid' : 'partial',
-            'payment_status_label' => $paid <= 0.009 ? 'UNPAID' : 'PARTIAL',
+            'payment_status' => $hasCredit ? 'partial' : 'unpaid',
+            'payment_status_label' => $hasCredit ? 'PARTIAL' : 'UNPAID',
             'issued_at_label' => $invoice->issued_at?->format('d M Y') ?: '-',
             'due_at_label' => $dueAt?->format('d M Y') ?: 'Tanpa jatuh tempo',
             'days_overdue' => $daysOverdue,

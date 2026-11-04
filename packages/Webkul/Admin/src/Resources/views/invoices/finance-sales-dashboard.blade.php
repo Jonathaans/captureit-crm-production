@@ -662,8 +662,8 @@
             <section class="fsd-panel">
                 <div class="fsd-section-head fsd-ready-head">
                     <div>
-                        <h2>DP Lunas — Siap Generate Pelunasan</h2>
-                        <p>DP telah lunas dari transaksi Payment dan belum mempunyai Invoice Pelunasan aktif.</p>
+                        <h2>Siap Generate Pelunasan</h2>
+                        <p>Invoice DP sudah terbit dan sisa nilai proyek tersedia untuk ditagihkan.</p>
                     </div>
                 </div>
                 <div class="fsd-table-wrap">
@@ -690,10 +690,10 @@
                                     </td>
                                     <td class="fsd-right fsd-success-text">{{ $rupiah($settlement['dp_value']) }}</td>
                                     <td class="fsd-right fsd-strong">{{ $rupiah($settlement['remaining']) }}</td>
-                                    <td><a href="{{ route('admin.invoices.billing.create', ['quote_id' => $settlement['quote_id']]) }}" class="primary-button">Generate Pelunasan</a></td>
+                                    <td><a href="{{ route('admin.invoices.billing.create', ['quote_id' => $settlement['quote_id'], 'billing_type' => 'settlement']) }}" class="primary-button">Generate Pelunasan</a></td>
                                 </tr>
                             @empty
-                                <tr><td colspan="5" class="fsd-empty">Belum ada DP lunas yang siap dibuatkan pelunasan.</td></tr>
+                                <tr><td colspan="5" class="fsd-empty">Belum ada invoice DP yang siap dibuatkan pelunasan.</td></tr>
                             @endforelse
                         </tbody>
                     </table>

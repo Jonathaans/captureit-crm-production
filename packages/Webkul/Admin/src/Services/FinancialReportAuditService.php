@@ -25,7 +25,7 @@ class FinancialReportAuditService
             ];
             $query = $this->invoiceQuery($filters);
             $this->period($query, 'invoices.issued_at', $filters);
-            $rows = $query->get(['invoices.id', 'invoices.invoice_number', 'invoices.quote_id', 'invoices.status', 'invoices.event_status', 'invoices.grand_total', 'invoices.pph_amount']);
+            $rows = $query->get(['invoices.id', 'invoices.invoice_number', 'invoices.quote_id', 'invoices.status', 'invoices.event_status', 'invoices.grand_total', 'invoices.pph_amount', 'invoices.manual_settlement_amount']);
             $eligible = $rows->filter(fn ($row) => $row->status !== 'void'
                 && ! in_array($row->event_status, ['cancel', 'cancelled', 'canceled'], true));
             $confirmed = $eligible->where('event_status', 'confirm');
@@ -57,7 +57,7 @@ class FinancialReportAuditService
             $projects = DB::table('invoices')->whereNotNull('issued_at')->where(function (Builder $query) use ($confirmed) {
                 $query->whereIn('quote_id', $confirmed->pluck('quote_id')->filter()->unique()->all())
                     ->orWhereIn('id', $confirmed->whereNull('quote_id')->pluck('id')->all());
-            })->get(['id', 'status', 'event_status', 'grand_total', 'pph_amount']);
+            })->get(['id', 'status', 'event_status', 'grand_total', 'pph_amount', 'manual_settlement_amount']);
             $activeProjectInvoices = $projects->where('event_status', 'confirm')->where('status', '!=', 'void');
             $projectPaid = $this->paidTotals($activeProjectInvoices->pluck('id')->all());
             $projectExpense = (float) DB::table('expenses')->whereIn('invoice_id', $projects->pluck('id')->all())->sum('amount');
@@ -132,7 +132,7 @@ class FinancialReportAuditService
 
     private function outstanding(Collection $invoices, Collection $paid): float
     {
-        return (float) $invoices->sum(fn ($invoice) => max(0, (float) $invoice->grand_total - (float) $invoice->pph_amount - (float) $paid->get($invoice->id, 0)));
+        return (float) $invoices->sum(fn ($invoice) => max(0, (float) $invoice->grand_total - (float) $invoice->pph_amount - (float) $invoice->manual_settlement_amount - (float) $paid->get($invoice->id, 0)));
     }
 
     private function period(Builder $query, string $column, array $filters): void
@@ -185,7 +185,7 @@ class FinancialReportAuditService
             'audit_kind' => $audit?->kind,
             'confirmed_value_before_cancellation' => ($before['event_status'] ?? null) === 'confirm' ? (float) $before['grand_total'] : null,
             'receivable_before_cancellation' => ($before['event_status'] ?? null) === 'confirm'
-                ? max(0, (float) $before['grand_total'] - (float) ($before['pph_amount'] ?? 0) - (float) $before['paid_amount']) : null,
+                ? max(0, (float) $before['grand_total'] - (float) ($before['pph_amount'] ?? 0) - (float) ($before['manual_settlement_amount'] ?? 0) - (float) $before['paid_amount']) : null,
         ];
     }
 

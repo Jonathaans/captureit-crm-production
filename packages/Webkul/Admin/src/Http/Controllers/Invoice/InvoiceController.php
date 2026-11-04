@@ -1432,11 +1432,6 @@ if ($request->input('person_id') === '__new__') {
             'nullable',
         ],
 
-        'status' => [
-            'required',
-            'in:unpaid,partial,paid',
-        ],
-
         'items' => [
             'required',
             'array',
@@ -1490,6 +1485,7 @@ if ($request->input('person_id') === '__new__') {
         $validated,
         $flexibleBillingService
     ) {
+        $invoice = Invoice::query()->with('items')->lockForUpdate()->findOrFail($invoice->id);
         /*
         |--------------------------------------------------------------------------
         | UPDATE INVOICE HEADER
@@ -1522,8 +1518,6 @@ if ($request->input('person_id') === '__new__') {
             'due_at' =>
                 $validated['due_at'] ?? null,
 
-            'status' =>
-                $validated['status'],
         ]);
 
         /*
@@ -1649,11 +1643,12 @@ if ($request->input('person_id') === '__new__') {
                 $invoice->paid_amount ?? 0
             );
 
-        $balanceDue =
-            max(
-                $grandTotal - $paidAmount,
-                0
-            );
+        if ($invoice->manual_settlement && round($grandTotal, 4) !== round((float) $invoice->grand_total, 4)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'items' => 'Nominal invoice yang pernah ditutup manual harus sesuai dengan penutupan saldo yang tercatat.',
+            ]);
+        }
+        $invoice->grand_total = $grandTotal;
 
         /*
         |--------------------------------------------------------------------------
@@ -1671,15 +1666,7 @@ if ($request->input('person_id') === '__new__') {
             'tax_amount' =>
                 $tax,
 
-            'grand_total' =>
-                $grandTotal,
-
-            'paid_amount' =>
-                $paidAmount,
-
-            'balance_due' =>
-                $balanceDue,
-        ]);
+        ] + $invoice->paymentPosition($paidAmount));
 
         $flexibleBillingService->syncAfterManualUpdate($invoice);
     });

@@ -32,7 +32,7 @@
             </dl>
             <p class="mt-4 text-sm text-gray-600 dark:text-gray-300">Invoice lama menjadi VOID saat invoice pengganti berhasil diterbitkan. Financial Report dan CSV menghitung nilai invoice {{ $targetLabel }} yang aktif. Riwayat dan biaya aktual proyek tetap tersimpan. Jika proses gagal, invoice lama tetap aktif.</p>
             @if ($toDp)
-                <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">Sisa kesepakatan belum menjadi tagihan aktif. Setelah DP lunas, terbitkan proforma pelunasan melalui alur penagihan biasa.</p>
+                <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">Terbitkan proforma pelunasan untuk sisa nilai proyek melalui alur penagihan biasa.</p>
             @endif
         </div>
         @if ($preview['replacement'])

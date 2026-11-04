@@ -103,57 +103,7 @@ class PaymentService
                 )
                 ->sum('amount');
 
-            /**
-             * Grand total invoice.
-             */
-            $grandTotal =
-                $invoice->cashPayable();
-
-            /**
-             * Remaining balance.
-             */
-            $balanceDue = max(
-                0,
-                $grandTotal - $paidAmount
-            );
-
-            /**
-             * =====================================================
-             * PAYMENT STATUS
-             * =====================================================
-             *
-             * Kolom:
-             *
-             * invoices.status
-             *
-             * digunakan khusus untuk PAYMENT STATUS.
-             */
-            if ($paidAmount <= 0) {
-                $paymentStatus = 'unpaid';
-
-            } elseif ($paidAmount < $grandTotal) {
-                $paymentStatus = 'partial';
-
-            } else {
-                $paymentStatus = 'paid';
-            }
-
-            /**
-             * =====================================================
-             * UPDATE INVOICE
-             * =====================================================
-             *
-             * PENTING:
-             *
-             * event_status TIDAK diubah di PaymentService.
-             */
-            $invoice->update([
-                'paid_amount' => $paidAmount,
-
-                'balance_due' => $balanceDue,
-
-                'status' => $paymentStatus,
-            ]);
+            $invoice->update($invoice->paymentPosition($paidAmount));
 
             /**
              * Return payment with relationships.

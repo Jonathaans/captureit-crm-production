@@ -543,6 +543,7 @@ class FinancialReportController extends Controller
                      */
                     'invoice_value' => $invoiceValue,
                     'pph_amount' => (float) $invoice->pph_amount,
+                    'manual_settlement_amount' => (float) $invoice->manual_settlement_amount,
                     'net_payable' => $invoice->cashPayable(),
                     'net_margin' => $invoice->event_status === 'confirm' ? $estimatedProfit - (float) $invoice->pph_amount : 0.0,
                     'paid_to_date' => $paidToDate,

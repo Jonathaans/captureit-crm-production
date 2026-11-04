@@ -21,7 +21,11 @@ Jika DP sudah menjadi invoice tetapi belum dibayar dan pelanggan meminta tagihan
 penuh, gunakan **Ganti ke Full Payment** pada invoice DP. Invoice pengganti memakai
 quotation yang sama, bukan quotation baru. Lihat [panduan penggantian DP](invoice-dp-full-replacement.md).
 
-Pelunasan diterbitkan manual sesuai perjanjian, bukan otomatis berdasarkan tanggal event. Proforma pelunasan tersedia setelah invoice DP dibayar. Tanggal penerimaan tidak boleh di masa depan atau sebelum proforma, dan periode keuangan tertutup tetap dilindungi. Proforma dapat dicetak/disimpan sebagai PDF melalui dialog cetak browser.
+Pelunasan diterbitkan manual sesuai perjanjian. Proforma pelunasan tersedia setelah invoice DP aktif terbit, termasuk saat DP masih UNPAID atau PARTIAL. Nominal pelunasan mengikuti sisa nilai proyek setelah nominal invoice DP. Tanggal penerimaan dan periode keuangan mengikuti validasi yang sama.
+
+Masukkan transfer aktual melalui **Input Payment**. Dengan invoice DP Rp5 juta dan transfer Rp4 juta, status menjadi PARTIAL dan piutang DP Rp1 juta. Jika Finance sudah memutuskan sisa tagihan tidak perlu ditagih, buka **Pelunasan Manual** di detail invoice PARTIAL. Isi alasan dan klik **Tandai Lunas Manual**. Sisa tagihan menjadi Rp0 dan status menjadi PAID. Penutupan manual dicatat sekali per invoice dengan nominal, alasan, pengguna, dan waktu. Penerimaan kas tetap Rp4 juta. Berikan izin **Tandai Invoice Lunas Manual** dan **Lihat Invoice** kepada role Finance yang berwenang.
+
+Jalankan migrasi `2026_11_04_150000_add_manual_settlement_to_invoices` saat deploy.
 
 ## Konsistensi data
 

@@ -153,6 +153,7 @@ beforeEach(function (): void {
     (require base_path('database/migrations/2026_09_01_210000_create_work_orders_and_link_delivery_orders.php'))->up();
     (require base_path('database/migrations/2026_10_15_090000_add_commercial_document_revisions.php'))->up();
     (require base_path('database/migrations/2026_10_22_120000_create_invoice_replacements.php'))->up();
+    (require base_path('database/migrations/2026_11_04_150000_add_manual_settlement_to_invoices.php'))->up();
 
     $this->quote = Quote::create([
         'quote_number' => 'Q-10M', 'project_code' => 'PROJECT-1', 'subject' => 'Photobooth Event',
@@ -271,7 +272,7 @@ it('cancels an unpaid proforma with audit reason and permits a revised agreement
     expect((float) $invoice->grand_total)->toBe(10000000.0)->and(Payment::count())->toBe(0);
 });
 
-it('cannot cancel a converted proforma or create settlement without a paid DP', function () {
+it('cannot cancel a converted proforma or create settlement before the DP invoice exists', function () {
     expect(fn () => $this->billing->createFromQuote($this->quote, array_replace($this->input, ['billing_type' => 'settlement'])))->toThrow(ValidationException::class);
     $proforma = $this->proformas->create($this->quote, $this->input);
     $this->billing->confirmProformaPayment($proforma, $this->receipt);
@@ -486,11 +487,10 @@ it('requires permission to move a proforma even when payment permission is grant
     expect(Invoice::count())->toBe(0)->and(Payment::count())->toBe(0);
 });
 
-it('keeps settlement in proforma until Admin Sales moves it and retains the same SPK', function () {
+it('keeps settlement in proforma until Admin Sales moves it even when the DP is unpaid', function () {
     $dpProforma = $this->billing->createFromQuote($this->quote, $this->input);
     $dp = $this->billing->approveProforma($dpProforma, 17);
-    expect(fn () => $this->billing->createFromQuote($this->quote, array_replace($this->input, ['billing_type' => 'settlement'])))->toThrow(ValidationException::class);
-    app(PaymentService::class)->addPayment($dp, $this->receipt);
+    expect($this->billing->summarize($this->quote)['eligibility']['settlement'])->toBeTrue();
     $spk = app(WorkOrderService::class)->createFromInvoice($dp);
     $settlementProforma = $this->billing->createFromQuote($this->quote, array_replace($this->input, ['billing_type' => 'settlement']));
     expect((float) $settlementProforma->amount)->toBe(7000000.0)
@@ -499,7 +499,7 @@ it('keeps settlement in proforma until Admin Sales moves it and retains the same
     expect(fn () => $this->billing->createFromQuote($this->quote, array_replace($this->input, ['billing_type' => 'settlement'])))->toThrow(ValidationException::class);
     $settlement = $this->billing->approveProforma($settlementProforma, 17);
     expect($settlement->status)->toBe('unpaid')->and((float) Invoice::sum('grand_total'))->toBe(10000000.0)
-        ->and((float) Payment::sum('amount'))->toBe(3000000.0)
+        ->and($dp->fresh()->status)->toBe('unpaid')->and(Payment::count())->toBe(0)
         ->and(app(WorkOrderService::class)->createFromInvoice($settlement)->id)->toBe($spk->id);
 });
 
@@ -508,6 +508,46 @@ it('also supports a full proforma that has actually been paid', function () {
     $invoice = $this->billing->confirmProformaPayment($proforma, array_replace($this->receipt, ['amount' => 10000000]), 17);
     expect($invoice->status)->toBe('paid')->and((float) Payment::sum('amount'))->toBe(10000000.0)
         ->and($proforma->fresh()->conversion_reason)->toBe('payment_received')->and($proforma->fresh()->converted_by)->toBe(17);
+});
+
+it('issues the remaining invoice while DP is partial and lets finance close the DP balance without a new payment', function () {
+    DB::table('users')->insert(['id' => 7, 'name' => 'Finance']);
+    $dp = $this->billing->approveProforma($this->proformas->create($this->quote, array_replace($this->input, ['billing_amount' => 5000000])), 7);
+    paymentVoidLogin($this, ['invoices.view', 'invoices.payment']);
+    $this->post(route('admin.invoices.payments.store', $dp->id), [
+        'amount' => 4000000, 'paid_date' => '2026-10-12', 'paid_time' => '10:00',
+    ])->assertSessionHasNoErrors()->assertRedirect();
+    expect($dp->fresh()->status)->toBe('partial')->and((float) $dp->fresh()->balance_due)->toBe(1000000.0)
+        ->and(app(FinanceSalesDashboardService::class)->build([])['readySettlements']->pluck('invoice_id')->all())->toBe([$dp->id]);
+
+    $settlement = $this->billing->approveProforma($this->billing->createFromQuote($this->quote, array_replace($this->input, ['billing_type' => 'settlement'])), 7);
+    expect((float) $settlement->grand_total)->toBe(5000000.0)->and($settlement->dp_invoice_id)->toBe($dp->id)
+        ->and($dp->fresh()->status)->toBe('partial')->and($this->billing->summarize($this->quote)['eligibility']['settlement'])->toBeFalse();
+    $summary = proformaFinancialData()['financialSummary'];
+    expect($summary['invoiced'])->toBe(10000000.0)->and($summary['received'])->toBe(4000000.0)->and($summary['outstanding'])->toBe(6000000.0);
+
+    $close = route('admin.invoices.manual-settlement.store', $dp->id);
+    $payload = ['balance_due' => 1000000, 'reason' => 'Sisa tagihan disetujui untuk ditutup Finance.'];
+    $this->postJson($close, $payload)->assertUnauthorized();
+    paymentVoidLogin($this, ['invoices.view', 'invoices.manual-settlement']);
+    $this->postJson($close, array_replace($payload, ['balance_due' => 1000001]))->assertJsonValidationErrors('balance_due');
+    $this->postJson($close, ['balance_due' => 1000000])->assertJsonValidationErrors('reason');
+    $this->travelTo(now()->parse('2026-10-13 11:00:00'));
+    $this->post($close, $payload)->assertSessionHasNoErrors()->assertRedirect();
+    $this->postJson($close, $payload)->assertJsonValidationErrors('balance_due');
+
+    $dp->refresh();
+    expect($dp->status)->toBe('paid')->and((float) $dp->paid_amount)->toBe(4000000.0)
+        ->and((float) $dp->balance_due)->toBe(0.0)->and((float) $dp->manual_settlement_amount)->toBe(1000000.0)
+        ->and($dp->manual_settlement)->toMatchArray(['settled_by' => 7, 'reason' => $payload['reason']])
+        ->and(Payment::count())->toBe(1);
+    expect(app(PaymentVoidService::class)->preview($dp->id, Payment::firstOrFail()->id)['after'])
+        ->toMatchArray(['status' => 'partial', 'paid_amount' => 0.0, 'balance_due' => 4000000.0]);
+    $summary = proformaFinancialData()['financialSummary'];
+    expect($summary['invoiced'])->toBe(10000000.0)->and($summary['received'])->toBe(4000000.0)->and($summary['outstanding'])->toBe(5000000.0);
+    expect(app(FinancialReportAuditService::class)->audit(['year' => 2026, 'month' => 10])['ok'])->toBeTrue();
+    app(PaymentService::class)->addPayment($settlement, ['amount' => 5000000, 'paid_at' => '2026-10-12 11:00:00']);
+    expect(app(SalesCommissionExportService::class)->rows([]))->toBeEmpty();
 });
 
 it('does not allow the legacy generation service to bypass proforma', function () {

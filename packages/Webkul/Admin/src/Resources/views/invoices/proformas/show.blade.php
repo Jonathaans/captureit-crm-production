@@ -61,7 +61,7 @@
                             @if (bouncer()->hasPermission('invoices.view'))
                                 <a class="primary-button" href="{{ route('admin.invoices.show', $proforma->invoice_id) }}">Buka Invoice</a>
                             @endif
-                            @if ($proforma->billing_type === 'down_payment' && $proforma->invoice->status === 'paid' && bouncer()->hasPermission('invoices.generate'))
+                            @if ($proforma->billing_type === 'down_payment' && in_array($proforma->invoice->status, ['unpaid', 'partial', 'paid'], true) && ! in_array($proforma->invoice->event_status, ['cancel', 'cancelled', 'canceled'], true) && bouncer()->hasPermission('invoices.generate'))
                                 <a class="fw-link" href="{{ route('admin.invoices.billing.create', ['quote_id' => $proforma->quote_id, 'billing_type' => 'settlement']) }}">Buat proforma pelunasan &rarr;</a>
                             @endif
                         </div>

@@ -5,6 +5,7 @@ namespace Webkul\Admin\Services;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Webkul\Invoice\Models\Invoice;
 
 /** Correct one erroneous receipt; keep the invoice and operational history. */
 class PaymentVoidService
@@ -117,16 +118,13 @@ class PaymentVoidService
     private function result(array $snapshot): array
     {
         $paid = round(max(0, $this->activeTotal($snapshot) - (float) $snapshot['payment']['amount']), 4);
-        $balance = round(max(0, (float) $snapshot['invoice']['grand_total'] - (float) ($snapshot['invoice']['pph_amount'] ?? 0) - $paid), 4);
+        $invoice = (new Invoice)->newFromBuilder($snapshot['invoice']);
 
         return [
             'invoice_id' => (int) $snapshot['invoice']['id'],
             'payment_id' => (int) $snapshot['payment']['id'],
             'amount_voided' => (float) $snapshot['payment']['amount'],
-            'paid_amount' => $paid,
-            'balance_due' => $balance,
-            'status' => $paid <= 0 ? 'unpaid' : ($balance > 0 ? 'partial' : 'paid'),
-        ];
+        ] + $invoice->paymentPosition($paid);
     }
 
     private function activeTotal(array $snapshot): float

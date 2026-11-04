@@ -42,6 +42,7 @@
             @endif
         </section>
     @endif
+    @include('admin::invoices.partials.manual-settlement')
     @if (bouncer()->hasPermission('invoices.expense'))
         <section class="fw-card fw-pad" id="input-expense">
             <div class="fw-between"><h3 class="fw-title">Input Expense</h3><span class="fw-badge fw-badge-issued">Uang keluar</span></div>

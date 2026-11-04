@@ -65,12 +65,34 @@ class Invoice extends Model implements InvoiceContract
         'shipping_address' => 'array',
         'issued_at' => 'datetime',
         'due_at' => 'datetime',
+        'manual_settlement' => 'array',
     ];
 
-    /** Net cash agreed after PPh deduction; not evidence of tax remittance. */
+    /** Cash due after agreed deductions and any manual balance closure. */
     public function cashPayable(): float
     {
-        return round(max(0, (float) $this->grand_total - (float) $this->pph_amount), 4);
+        return round(max(0, (float) $this->grand_total - (float) $this->pph_amount - (float) $this->manual_settlement_amount), 4);
+    }
+
+    public function paymentPosition(float $received): array
+    {
+        $balance = round(max(0, $this->cashPayable() - $received), 4);
+        $hasSettlement = $received > 0 || (float) $this->manual_settlement_amount > 0;
+
+        return [
+            'paid_amount' => $received,
+            'balance_due' => $balance,
+            'status' => $hasSettlement ? ($balance > 0 ? 'partial' : 'paid') : 'unpaid',
+        ];
+    }
+
+    public function canSettleManually(): bool
+    {
+        return $this->status === 'partial'
+            && ! in_array($this->event_status, ['cancel', 'cancelled', 'canceled'], true)
+            && (float) $this->balance_due > 0
+            && (float) $this->paid_amount > 0
+            && $this->manual_settlement === null;
     }
 
     public function quote()
