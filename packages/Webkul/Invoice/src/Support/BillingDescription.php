@@ -6,6 +6,18 @@ class BillingDescription
 {
     public static function downPaymentSummary(array $invoice): ?string
     {
+        $amounts = self::downPaymentAmounts($invoice);
+        if ($amounts === null) {
+            return null;
+        }
+
+        $rupiah = static fn (float $value): string => 'Rp'.number_format($value, floor($value) === $value ? 0 : 2, ',', '.');
+
+        return 'Down Payment '.$rupiah($amounts['amount']).' dari total nilai proyek '.$rupiah($amounts['project_total']).'.';
+    }
+
+    public static function downPaymentAmounts(array $invoice): ?array
+    {
         if (($invoice['billing_type'] ?? null) !== 'down_payment' || ($invoice['status'] ?? null) === 'void') {
             return null;
         }
@@ -16,9 +28,11 @@ class BillingDescription
             return null;
         }
 
-        $rupiah = static fn (float $value): string => 'Rp'.number_format($value, floor($value) === $value ? 0 : 2, ',', '.');
-
-        return 'Down Payment '.$rupiah($amount).' dari total nilai proyek '.$rupiah($projectTotal).'.';
+        return [
+            'amount' => $amount,
+            'project_total' => $projectTotal,
+            'remaining_after_invoice' => (float) ($invoice['remaining_amount_snapshot'] ?? ($projectTotal - $amount)),
+        ];
     }
 
     public static function make(string $type, float $quoteTotal, ?string $description = null): string

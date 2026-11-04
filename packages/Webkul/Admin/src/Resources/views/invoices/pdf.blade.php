@@ -115,7 +115,8 @@
 
         /* CRM_INVOICE_FLEXIBLE_BILLING_V1 */
         $billingType = $invoice->billing_type ?: 'full_payment';
-        $downPaymentSummary = \Webkul\Invoice\Support\BillingDescription::downPaymentSummary($invoice->getAttributes());
+        $downPaymentAmounts = \Webkul\Invoice\Support\BillingDescription::downPaymentAmounts($invoice->getAttributes());
+        $summaryDecimals = $invoice->pph_gross_up ? 2 : 0;
 
         $billingLabel = match ($billingType) {
             'down_payment' => 'DOWN PAYMENT',
@@ -404,6 +405,10 @@
             padding: 4px 6px;
         }
 
+        .summary-table-with-deal td {
+            padding: 2px 6px;
+        }
+
         .summary-label {
             color: #6b7280;
         }
@@ -420,11 +425,6 @@
             color: #111827;
             font-size: 11px;
             font-weight: bold;
-        }
-
-        .dp-project-summary {
-            margin: 6px 0 0;
-            color: #374151;
         }
 
         .description-box {
@@ -447,6 +447,10 @@
             margin-top: 42px;
             page-break-inside: avoid;
             break-inside: avoid;
+        }
+
+        .bottom-table-with-deal {
+            margin-top: 18px;
         }
 
         .bottom-table td {
@@ -764,7 +768,17 @@
 
     <!-- Invoice Summary -->
     <div class="summary-wrap">
-        <table class="summary-table">
+        <table class="summary-table{{ $downPaymentAmounts !== null ? ' summary-table-with-deal' : '' }}">
+            @if ($downPaymentAmounts !== null)
+                <tr>
+                    <td class="summary-label">Total Deal</td>
+                    <td class="summary-value">Rp {{ number_format($downPaymentAmounts['project_total'], $summaryDecimals, ',', '.') }}</td>
+                </tr>
+                <tr>
+                    <td class="summary-label">Remaining After Invoice</td>
+                    <td class="summary-value">Rp {{ number_format($downPaymentAmounts['remaining_after_invoice'], $summaryDecimals, ',', '.') }}</td>
+                </tr>
+            @endif
             <tr>
                 <td class="summary-label">
                     Sub Total
@@ -791,15 +805,11 @@
                 </td>
 
                 <td class="summary-value">
-                    Rp {{ number_format((float) $invoice->grand_total, $invoice->pph_gross_up ? 2 : 0, ',', '.') }}
+                    Rp {{ number_format((float) $invoice->grand_total, $summaryDecimals, ',', '.') }}
                 </td>
             </tr>
         </table>
     </div>
-
-    @if ($downPaymentSummary)
-        <p class="dp-project-summary">{{ $downPaymentSummary }}</p>
-    @endif
 
     <!-- Optional Description / Notes -->
     @if ($invoice->description)
@@ -810,7 +820,7 @@
     @endif
 
     <!-- Payment Information + Signature -->
-    <table class="bottom-table">
+    <table class="bottom-table{{ $downPaymentAmounts !== null ? ' bottom-table-with-deal' : '' }}">
         <tr>
             <td class="payment-box">
                 <div class="section-label">
