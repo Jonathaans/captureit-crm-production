@@ -18,7 +18,7 @@ Administrator dapat langsung mengakses fitur. Untuk role khusus, aktifkan izin *
 
 ## Input satu invoice
 
-1. Buka **Invoice → Input Data Lama → Input manual**. Jenis dokumen awal adalah Invoice.
+1. Buka **Keuangan → Invoice Lama → Input manual**. Jenis dokumen awal adalah Invoice.
 2. Isi nomor asli, tanggal invoice, pelanggan, sales, unit bisnis, nama proyek, dan jatuh tempo. Bulan laporan mengikuti **tanggal dokumen**, bukan bulan saat input dilakukan.
 3. Pilih jenis tagihan. Invoice penuh boleh tanpa quotation. DP membutuhkan nomor quotation. Pelunasan membutuhkan nomor quotation dan nomor invoice DP terkait.
 4. Isi item, jumlah, hari, serta total setiap baris. Produk master opsional untuk invoice, wajib untuk quotation.
@@ -32,7 +32,7 @@ Contoh: invoice tanggal 10 Agustus senilai Rp10 juta, pembayaran tanggal 2 Septe
 
 ## Import Excel
 
-Unduh template dari halaman Input Data Lama. Workbook memuat:
+Unduh template dari halaman **Invoice Lama**. Workbook memuat:
 
 | Sheet | Isi |
 | --- | --- |
@@ -55,6 +55,13 @@ Preview memisahkan nilai quotation dan invoice supaya tidak terhitung dua kali. 
 - Total pembayaran tidak boleh melebihi invoice. DP harus lebih kecil dari quotation; pelunasan harus sesuai sisa tagihan. Proforma aktif pada quotation harus diselesaikan terlebih dahulu agar tidak terjadi tagihan ganda.
 - Preview berlaku 24 jam. Setelah itu input/unggah ulang untuk memeriksa data terbaru.
 - Input data lama tidak otomatis membuat proforma, SPK, DO, jadwal event, atau mengirim email. Dokumen tetap tersedia di daftar biasa dan dapat dicetak sebagai PDF.
+
+## Koreksi tanggal dan nomor
+
+- Di detail Invoice atau halaman Edit Quote, buka **Ubah Tanggal Dokumen**. Aksi ini memakai izin **Revisi Transaksi** serta izin akses dokumen yang bersangkutan.
+- Jika bulan dan tahun berubah, nomor dokumen mengikuti nomor tertinggi dalam seri CRM di bulan tujuan. Misalnya `INV 2610-0101` dilanjutkan oleh `INV 2610-0102`. Nomor lama tetap dipesan agar tidak bisa digunakan kembali. Koreksi dalam bulan yang sama mempertahankan nomor dokumen.
+- Isi alasan koreksi dan sesuaikan tanggal jatuh tempo atau masa berlaku bila tanggal tersebut mendahului tanggal dokumen baru. Invoice VOID, event Cancel, dan perpindahan dari atau ke periode keuangan terkunci ditolak. Urutan tanggal DP dan pelunasan tetap berlaku.
+- Financial Report menempatkan tagihan berdasarkan tanggal terbit yang baru. Pembayaran dan pengeluaran mengikuti tanggal transaksinya. Relasi dokumen mengikuti ID yang sama. Dokumen terkait menyimpan snapshot referensinya saat diterbitkan, dan riwayat koreksi menampilkan nomor serta tanggal sebelum dan sesudah beserta pengguna dan alasannya.
 
 ## Koreksi nama pada PDF
 

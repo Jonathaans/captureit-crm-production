@@ -13,6 +13,7 @@ use Tests\Support\HistoricalDocumentDatabase;
 use Tests\TestCase;
 use Webkul\Admin\Http\Controllers\Invoice\FinancialReportController;
 use Webkul\Admin\Models\HistoricalDocumentBatch;
+use Webkul\Admin\Services\DocumentDateCorrectionService;
 use Webkul\Admin\Services\HistoricalDocumentService;
 use Webkul\Admin\Services\HistoricalWorkbook;
 use Webkul\Core\Support\DocumentNumbers;
@@ -40,6 +41,7 @@ beforeEach(function (): void {
     DB::connection()->getPdo()->sqliteCreateFunction('MONTH', fn ($date) => (int) substr($date, 5, 2));
 
     HistoricalDocumentDatabase::createFinancialSchema();
+    (require base_path('database/migrations/2026_09_01_130000_create_crm_hardening_core_tables.php'))->up();
     DB::table('organizations')->insert(['id' => 1, 'name' => 'PT Pelanggan Lama']);
     DB::table('persons')->insert(['id' => 1, 'name' => 'Person Lama', 'organization_id' => 1]);
     DB::table('users')->insert(['id' => 1, 'name' => 'Admin Sales']);
@@ -221,7 +223,7 @@ it('accepts mapped Excel headers multiple items payments and Excel dates without
 });
 
 it('requires import permission and ownership and protects the real preview commit routes', function () {
-    $this->get(route('admin.historical-documents.index'))->assertOk()->assertSee('Input Data Lama');
+    $this->get(route('admin.historical-documents.index'))->assertOk()->assertSee('Invoice Lama')->assertSee('Input Data Lama');
     $this->get(route('admin.historical-documents.create'))->assertOk()->assertSee('Periksa data');
     $response = $this->post(route('admin.historical-documents.preview'), ['documents' => [$this->legacy]]);
     $response->assertRedirect();
@@ -230,6 +232,7 @@ it('requires import permission and ownership and protects the real preview commi
     $this->post(route('admin.historical-documents.store', $batch->id), ['confirm' => 1])->assertRedirect();
     $this->post(route('admin.historical-documents.store', $batch->id), ['confirm' => 1])->assertRedirect();
     expect(Invoice::count())->toBe(1);
+    $this->get(route('admin.historical-documents.index'))->assertOk()->assertSee('Daftar invoice lama')->assertSee('INV-2608-0007');
     $other = (new User)->forceFill(['id' => 2, 'name' => 'Other Admin', 'status' => 1])->setRelation('role', (new Role)->forceFill(['permission_type' => 'all']));
     $this->actingAs($other, 'user');
     $this->get(route('admin.historical-documents.show', $batch->id))->assertNotFound();
@@ -237,6 +240,107 @@ it('requires import permission and ownership and protects the real preview commi
     $other->setRelation('role', (new Role)->forceFill(['permission_type' => 'custom', 'permissions' => ['invoices']]));
     $this->get(route('admin.historical-documents.index'))->assertUnauthorized();
     $this->postJson(route('admin.historical-documents.preview'), ['documents' => [$this->legacy]])->assertUnauthorized();
+});
+
+it('moves an invoice to the next reserved sequence in the new month while cash and the original number are preserved', function () {
+    $this->importer->commit(legacyPreview([$this->legacy])->id, 1);
+    $invoice = Invoice::firstOrFail();
+    // Simulate an original number issued before the registry was installed.
+    DB::table('crm_document_numbers')->where('number', $invoice->invoice_number)->delete();
+    DB::table('invoices')->insert(['invoice_number' => 'INV 2610-0100', 'issued_at' => '2026-10-02', 'status' => 'void']);
+    $numbers = app(DocumentNumbers::class);
+    DB::transaction(function () use ($numbers) {
+        $numbers->lock('invoice');
+        $numbers->reserve('invoice', 'INV-2610-0101');
+    });
+    DB::table('expenses')->insert(['invoice_id' => $invoice->id, 'amount' => 500000, 'expense_date' => '2026-09-03']);
+    $form = route('admin.document-dates.edit', ['invoice', $invoice->id]);
+    $this->get($form)->assertOk()->assertSee('Ubah Tanggal Dokumen')->assertSee('INV-2608-0007');
+    $this->put(route('admin.document-dates.update', ['invoice', $invoice->id]), [
+        'date' => '2026-10-10', 'deadline' => '2026-10-24', 'reason' => 'Koreksi tanggal terbit asli',
+        'fingerprint' => app(DocumentDateCorrectionService::class)->fingerprint($invoice),
+    ])->assertRedirect($form);
+    $this->get($form)->assertOk()->assertSee('INV 2610-0102')->assertSee('Riwayat koreksi tanggal')->assertSee('Koreksi tanggal terbit asli');
+    $changed = $invoice->fresh();
+    expect($changed->invoice_number)->toBe('INV 2610-0102')
+        ->and($changed->created_at->toDateString())->toBe('2026-10-12')
+        ->and($changed->due_at->toDateString())->toBe('2026-10-24')
+        ->and($changed->status)->toBe('partial')
+        ->and($changed->balance_due)->toEqual(7000000)
+        ->and(Payment::first()->invoice_id)->toBe($invoice->id)
+        ->and($numbers->nextForDate('invoice', now()))->toBe('INV 2610-0103');
+    expect(fn () => $this->importer->validate([array_replace($this->legacy, ['number' => 'inv 2608 0007'])]))->toThrow(ValidationException::class);
+
+    $report = app(FinancialReportController::class);
+    $summary = fn (int $month) => $report->index(Request::create('/', 'GET', ['year' => 2026, 'month' => $month]))->getData()['financialSummary'];
+    expect($summary(8)['invoiced'])->toBe(0.0)
+        ->and($summary(9)['received'])->toBe(3000000.0)
+        ->and($summary(9)['expense'])->toBe(500000.0)
+        ->and($summary(10)['invoiced'])->toBe(10000000.0)
+        ->and($summary(10)['received'])->toBe(0.0);
+    $audit = DB::table('crm_audit_logs')->where('action', 'document_date_corrected')->first();
+    expect($audit->user_id)->toBe(1)->and(json_decode($audit->old_values, true)['number'])->toBe('INV-2608-0007');
+});
+
+it('corrects a standard quote date without detaching linked documents or consuming a number within the same month', function () {
+    $quoteId = DB::table('quotes')->insertGetId(['quote_number' => 'QT 2609-0007', 'created_at' => '2026-09-02 12:30:00', 'user_id' => 1]);
+    DB::table('quotes')->insert(['quote_number' => 'QT 2610-0101', 'created_at' => '2026-10-01 12:30:00']);
+    DB::table('invoices')->insert(['quote_id' => $quoteId, 'invoice_number' => 'INV 2610-0033']);
+    $quote = Quote::findOrFail($quoteId);
+    $service = app(DocumentDateCorrectionService::class);
+    foreach (['2026-10-07', '2026-10-08'] as $date) {
+        $this->put(route('admin.document-dates.update', ['quote', $quoteId]), [
+            'date' => $date, 'reason' => 'Koreksi tanggal quotation', 'fingerprint' => $service->fingerprint($quote),
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $quote->refresh();
+        expect($quote->quote_number)->toBe('QT 2610-0102')->and($quote->document_date->toDateString())->toBe($date);
+    }
+    expect($quote->created_at->toDateString())->toBe('2026-09-02')
+        ->and(Invoice::first()->quote_id)->toBe($quoteId)
+        ->and(Invoice::first()->invoice_number)->toBe('INV 2610-0033')
+        ->and(app(QuoteNumberService::class)->generate())->toBe('QT 2610-0103');
+    expect(app(DocumentNumbers::class)->all('quote'))->toContain('QT 2609-0007');
+});
+
+it('rejects invalid date changes before reserving any number', function () {
+    $this->importer->commit(legacyPreview([$this->legacy])->id, 1);
+    $invoice = Invoice::firstOrFail();
+    $route = route('admin.document-dates.update', ['invoice', $invoice->id]);
+    $payload = [
+        'date' => '2026-10-10', 'deadline' => '2026-10-24', 'reason' => 'Koreksi tanggal invoice',
+        'fingerprint' => app(DocumentDateCorrectionService::class)->fingerprint($invoice),
+    ];
+    $this->putJson($route, array_replace($payload, ['deadline' => '2026-08-24']))->assertJsonValidationErrors('deadline');
+    $this->putJson($route, array_replace($payload, ['date' => '2026-11-01']))->assertJsonValidationErrors('date');
+    $this->from(route('admin.document-dates.edit', ['invoice', $invoice->id]))
+        ->put($route, array_replace($payload, ['fingerprint' => str_repeat('0', 64)]))->assertSessionHasErrors('fingerprint');
+    DB::table('financial_period_locks')->insert(['period' => '2026-08', 'starts_at' => '2026-08-01', 'ends_at' => '2026-08-31', 'locked_at' => now()]);
+    $this->putJson($route, $payload)->assertJsonValidationErrors('date');
+    DB::table('financial_period_locks')->delete();
+    DB::table('financial_period_locks')->insert(['period' => '2026-10', 'starts_at' => '2026-10-01', 'ends_at' => '2026-10-31', 'locked_at' => now()]);
+    $this->putJson($route, $payload)->assertJsonValidationErrors('date');
+    DB::table('financial_period_locks')->delete();
+    DB::table('invoices')->where('id', $invoice->id)->update(['billing_type' => 'down_payment']);
+    DB::table('invoices')->insert(['dp_invoice_id' => $invoice->id, 'invoice_number' => 'INV 2609-0033', 'issued_at' => '2026-09-10']);
+    $this->putJson($route, $payload)->assertJsonValidationErrors('date');
+    DB::table('invoices')->where('dp_invoice_id', $invoice->id)->delete();
+    DB::table('invoices')->where('id', $invoice->id)->update(['status' => 'void']);
+    $this->putJson($route, $payload)->assertJsonValidationErrors('date');
+    expect($invoice->fresh()->invoice_number)->toBe('INV-2608-0007')->and(DB::table('crm_document_numbers')->count())->toBe(1);
+});
+
+it('rolls back the new number and date if the date correction audit cannot be stored', function () {
+    $this->importer->commit(legacyPreview([$this->legacy])->id, 1);
+    $invoice = Invoice::firstOrFail();
+    $corrections = app(DocumentDateCorrectionService::class);
+    DB::unprepared("CREATE TRIGGER fail_date_audit BEFORE INSERT ON crm_audit_logs BEGIN SELECT RAISE(ABORT, 'simulated audit failure'); END");
+    expect(fn () => $corrections->apply($invoice, [
+        'date' => '2026-10-10', 'deadline' => '2026-10-24', 'reason' => 'Koreksi tanggal invoice',
+        'fingerprint' => $corrections->fingerprint($invoice),
+    ], auth()->guard('user')->user()))->toThrow(QueryException::class);
+    expect($invoice->fresh()->invoice_number)->toBe('INV-2608-0007')
+        ->and($invoice->fresh()->issued_at->toDateString())->toBe('2026-08-10')
+        ->and(DB::table('crm_document_numbers')->count())->toBe(1);
 });
 
 it('rolls back the whole import including number reservations if a later document cannot be saved', function () {

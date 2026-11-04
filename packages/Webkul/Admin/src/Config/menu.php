@@ -63,6 +63,14 @@ return [
         'icon-class' => 'icon-quote',
     ],
 
+    [
+        'key' => 'historical-documents',
+        'name' => 'Invoice Lama',
+        'route' => 'admin.historical-documents.index',
+        'sort' => 42,
+        'icon-class' => 'icon-quote',
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Financial Report

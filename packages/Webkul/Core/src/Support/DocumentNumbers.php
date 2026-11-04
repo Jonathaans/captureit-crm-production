@@ -2,6 +2,7 @@
 
 namespace Webkul\Core\Support;
 
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
@@ -13,7 +14,7 @@ class DocumentNumbers
         return mb_strtoupper(preg_replace('/[\s-]+/u', '', trim($number)));
     }
 
-    public function all(string $type): array
+    public function all(string $type, bool $locked = false): array
     {
         $numbers = DB::table($type === 'quote' ? 'quotes' : 'invoices')
             ->whereNotNull($type.'_number')->pluck($type.'_number')->all();
@@ -22,7 +23,9 @@ class DocumentNumbers
                 ->whereIn('kind', ['invoice', 'invoice_void'])->pluck('invoice_number')->filter()->all());
         }
         if (Schema::hasTable('crm_document_numbers')) {
-            $numbers = array_merge($numbers, DB::table('crm_document_numbers')->where('type', $type)->pluck('number')->all());
+            $registry = DB::table('crm_document_numbers')->where('type', $type);
+            // A transaction that already read billing data can have an older MySQL snapshot.
+            $numbers = array_merge($numbers, $registry->when($locked, fn ($query) => $query->lockForUpdate())->pluck('number')->all());
         }
 
         return $numbers;
@@ -38,14 +41,30 @@ class DocumentNumbers
     public function reserve(string $type, string $number): void
     {
         $key = self::key($number);
-        foreach ($this->all($type) as $existing) {
+        foreach ($this->all($type, locked: true) as $existing) {
             if (self::key($existing) === $key) {
                 throw ValidationException::withMessages(['number' => 'Nomor '.$number.' sudah digunakan.']);
             }
         }
-        DB::table('crm_document_numbers')->insert([
-            'type' => $type, 'number' => $number, 'number_key' => hash('sha256', $key),
-        ]);
+        DB::table('crm_document_numbers')->insert($this->registryEntry($type, $number));
+    }
+
+    /** Keep an already issued number reserved after it disappears from the document row. */
+    public function remember(string $type, string $number): void
+    {
+        DB::table('crm_document_numbers')->insertOrIgnore($this->registryEntry($type, $number));
+    }
+
+    private function registryEntry(string $type, string $number): array
+    {
+        return ['type' => $type, 'number' => $number, 'number_key' => hash('sha256', self::key($number))];
+    }
+
+    public function nextForDate(string $type, CarbonInterface $date): string
+    {
+        $prefix = ($type === 'quote' ? 'QT ' : 'INV ').$date->format('ym').'-';
+
+        return $this->next($type, $prefix);
     }
 
     public function next(string $type, string $prefix): string
@@ -57,7 +76,7 @@ class DocumentNumbers
             }
             $key = self::key($prefix);
             $last = '0';
-            foreach ($this->all($type) as $number) {
+            foreach ($this->all($type, locked: $hasRegistry) as $number) {
                 $normalized = self::key($number);
                 if (str_starts_with($normalized, $key)) {
                     $suffix = substr($normalized, strlen($key));
