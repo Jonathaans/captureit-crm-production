@@ -122,6 +122,11 @@ return [
         'route' => ['admin.invoices.payments.store', 'admin.proformas.payment'],
         'sort' => 3,
     ], [
+        'key' => 'invoices.withholding',
+        'name' => 'Verifikasi Bukti Potong',
+        'route' => ['admin.invoices.withholding.verify', 'admin.invoices.withholding.proof'],
+        'sort' => 3,
+    ], [
         'key' => 'invoices.payment-void',
         'name' => 'Void Pembayaran',
         'route' => ['admin.invoices.payments.void.preview', 'admin.invoices.payments.void.store'],

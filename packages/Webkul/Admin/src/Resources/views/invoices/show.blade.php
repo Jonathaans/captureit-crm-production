@@ -123,6 +123,12 @@
                 <a href="{{ route('admin.invoices.replacements.preview', $invoice->id) }}" class="secondary-button">{{ $invoice->billing_type === 'down_payment' ? 'Ganti ke Full Payment' : 'Ganti ke DP' }}</a>
             @endif
 
+            @if ($invoice->billing_type === 'down_payment' && in_array($invoice->status, ['unpaid', 'partial', 'paid'], true)
+                && $invoice->quote && bouncer()->hasPermission('invoices.generate')
+                && app(\Webkul\Admin\Services\FlexibleQuoteBillingService::class)->summarize($invoice->quote)['eligibility']['settlement'])
+                <a href="{{ route('admin.invoices.billing.create', ['quote_id' => $invoice->quote_id, 'billing_type' => 'settlement']) }}" class="secondary-button">Buat Proforma Pelunasan</a>
+            @endif
+
             @if (in_array($invoice->status, ['unpaid', 'partial', 'paid']) && bouncer()->hasPermission('invoices.view') && bouncer()->hasPermission('invoices.cancel'))
                 <a href="{{ route('admin.invoices.cancel.preview', $invoice->id) }}" class="secondary-button">Batalkan Invoice</a>
             @endif

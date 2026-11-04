@@ -306,7 +306,7 @@ class SalesCommissionExportService
                 'billing_type' => $invoice->billing_type,
                 'invoice_total' => (float) $invoice->grand_total,
                 'paid_total' => (float) $invoice->activePayments->sum('amount'),
-                'pph_amount' => (float) $invoice->pph_amount,
+                'pph_amount' => (float) $invoice->pph_amount + (float) $invoice->verified_withholding_amount,
                 'status' => $invoice->status,
             ];
         })->values()->all();
@@ -315,19 +315,27 @@ class SalesCommissionExportService
     /** @param  Collection<int, Invoice>  $invoices */
     private function completionDate(Collection $invoices, float $dealValue): ?CarbonImmutable
     {
-        $payments = $invoices
+        $transactions = $invoices
             ->flatMap(fn (Invoice $invoice): Collection => $invoice->activePayments)
             ->filter(fn ($payment): bool => $payment->paid_at !== null)
-            ->sortBy(fn ($payment): string => $payment->paid_at->format('Y-m-d H:i:s.u').'-'.str_pad((string) $payment->id, 20, '0', STR_PAD_LEFT));
+            ->map(fn ($payment): array => ['at' => CarbonImmutable::instance($payment->paid_at), 'amount' => (float) $payment->amount]);
+        foreach ($invoices as $invoice) {
+            if ((float) $invoice->verified_withholding_amount > 0 && isset($invoice->withholding_verification['verified_at'])) {
+                $transactions->push([
+                    'at' => CarbonImmutable::parse($invoice->withholding_verification['verified_at']),
+                    'amount' => (float) $invoice->verified_withholding_amount,
+                ]);
+            }
+        }
 
         $dealValue = max(0, $dealValue - (float) $invoices->sum('pph_amount'));
         $runningTotal = 0.0;
 
-        foreach ($payments as $payment) {
-            $runningTotal += max(0.0, (float) $payment->amount);
+        foreach ($transactions->sortBy('at') as $transaction) {
+            $runningTotal += max(0.0, $transaction['amount']);
 
             if ($runningTotal + self::TOLERANCE >= $dealValue) {
-                return CarbonImmutable::instance($payment->paid_at);
+                return $transaction['at'];
             }
         }
 

@@ -139,7 +139,7 @@ class FlexibleQuoteBillingService
                     && $activeInvoices->isEmpty()
                     && ! $proforma,
                 'settlement' => ! $proforma && $downPayment !== null
-                    && $downPayment->status === 'paid'
+                    && in_array($downPayment->status, ['unpaid', 'partial', 'paid'], true)
                     && ! $settlement
                     && ! $fullPayment
                     && $remaining > 0,
@@ -875,8 +875,8 @@ class FlexibleQuoteBillingService
             return 'Buat Invoice DP terlebih dahulu.';
         }
 
-        if ($downPayment->status !== 'paid') {
-            return 'Pelunasan baru dapat dibuat setelah Invoice DP berstatus PAID.';
+        if (! in_array($downPayment->status, ['unpaid', 'partial', 'paid'], true)) {
+            return 'Buat Invoice DP aktif terlebih dahulu.';
         }
 
         if ($settlement) {

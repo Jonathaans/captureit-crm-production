@@ -9,6 +9,7 @@ use Illuminate\Validation\ValidationException;
 use Webkul\Admin\Repositories\CommercialRevisionRepository;
 use Webkul\Core\Support\PphGrossUp;
 use Webkul\Core\Support\SalesLineItem;
+use Webkul\Invoice\Models\Invoice;
 use Webkul\Invoice\Support\BillingDescription;
 
 class CommercialRevisionService
@@ -106,9 +107,10 @@ class CommercialRevisionService
                         'discount_percent' => 0, 'discount_amount' => 0, 'tax_amount' => 0, 'adjustment_amount' => 0,
                     ]);
                 }
-                $invoiceHeader += [
-                    'paid_amount' => $paid, 'balance_due' => round(max(0, $cash - $paid), 4),
-                    'status' => $paid >= $cash ? 'paid' : ($paid > 0 ? 'partial' : 'unpaid'),
+                $position = (new Invoice)->newFromBuilder(array_replace($invoice, [
+                    'grand_total' => $amount, 'pph_amount' => $pph,
+                ]));
+                $invoiceHeader += $position->paymentPosition($paid) + [
                     'quote_total_snapshot' => $header['grand_total'], 'billing_amount' => $amount,
                     'billing_percentage' => round($amount / $header['grand_total'] * 100, 4),
                     'remaining_amount_snapshot' => $billingType === 'down_payment' ? $this->money($header['grand_total'] - $amount) : 0,
@@ -310,7 +312,12 @@ class CommercialRevisionService
             };
             $paid = $this->paid($before, $invoice['id']);
             $this->ensure(abs($paid - (float) $invoice['paid_amount']) < 0.0001, 'payments', 'Total riwayat pembayaran berbeda dari saldo invoice '.$invoice['invoice_number'].'. Periksa pembayaran sebelum revisi.');
-            $cash = $this->money($amount - $this->documentPph($header, $kind, $amount, $dpAmount));
+            $pph = $this->documentPph($header, $kind, $amount, $dpAmount);
+            if ((float) ($invoice['verified_withholding_amount'] ?? 0) > 0) {
+                $this->ensure($amount === (float) $invoice['grand_total'] && $pph === (float) $invoice['pph_amount'],
+                    'billing', 'Nominal invoice dengan bukti potong terverifikasi harus sesuai dengan dokumen yang sudah diperiksa.');
+            }
+            $cash = $this->money($amount - $pph);
             $this->ensure($cash >= $paid, 'items', 'Nilai revisi '.$invoice['invoice_number'].' lebih kecil dari pembayaran yang sudah masuk. Selesaikan kelebihan pembayaran terlebih dahulu.');
             $amounts[$invoice['id']] = $amount;
         }

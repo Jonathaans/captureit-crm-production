@@ -117,7 +117,7 @@
                         @foreach ([
                             'down_payment' => ['Proforma DP', 'Nominal DP sesuai kesepakatan.'],
                             'full_payment' => ['Proforma Penuh', 'Tanpa DP. Pembayaran sebelum/sesudah event sesuai TOP.'],
-                            'settlement' => ['Proforma Pelunasan', 'Sisa nilai setelah DP dibayar, sesuai jadwal event dan TOP.'],
+                            'settlement' => ['Proforma Pelunasan', 'Sisa nilai proyek setelah invoice DP diterbitkan, sesuai jadwal event dan TOP.'],
                         ] as $value => [$label, $help])
                             <label class="cursor-pointer">
                                 <input

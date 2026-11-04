@@ -300,7 +300,11 @@
                                     @endif
                                 </td>
 
-                                <td class="px-6 py-5 text-right align-top font-semibold text-gray-800 dark:text-white">{{ $rupiah($invoice['invoice_value']) }} @if ($invoice['pph_amount'] > 0)<div class="mt-2 text-xs font-normal">PPh: {{ $rupiah($invoice['pph_amount']) }}<br>Netto: {{ $rupiah($invoice['net_payable']) }}</div>@endif</td>
+                                <td class="px-6 py-5 text-right align-top font-semibold text-gray-800 dark:text-white">
+                                    {{ $rupiah($invoice['invoice_value']) }}
+                                    @if ($invoice['pph_amount'] > 0)<div class="mt-2 text-xs font-normal">PPh: {{ $rupiah($invoice['pph_amount']) }}<br>Netto: {{ $rupiah($invoice['net_payable']) }}</div>@endif
+                                    @if ($invoice['verified_withholding_amount'] > 0)<div class="mt-2 text-xs font-normal">Bukti potong terverifikasi {{ $rupiah($invoice['verified_withholding_amount']) }}</div>@endif
+                                </td>
 
                                 <td class="px-6 py-5 text-right align-top">
                                     <div class="font-semibold text-green-600 dark:text-green-400">{{ $rupiah($invoice['received_in_period']) }}</div>
