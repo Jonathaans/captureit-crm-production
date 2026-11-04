@@ -3,11 +3,9 @@
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
@@ -155,7 +153,7 @@ beforeEach(function (): void {
     (require base_path('database/migrations/2026_09_01_210000_create_work_orders_and_link_delivery_orders.php'))->up();
     (require base_path('database/migrations/2026_10_15_090000_add_commercial_document_revisions.php'))->up();
     (require base_path('database/migrations/2026_10_22_120000_create_invoice_replacements.php'))->up();
-    (require base_path('database/migrations/2026_11_04_150000_add_verified_withholding_to_invoices.php'))->up();
+    (require base_path('database/migrations/2026_11_04_150000_add_manual_settlement_to_invoices.php'))->up();
 
     $this->quote = Quote::create([
         'quote_number' => 'Q-10M', 'project_code' => 'PROJECT-1', 'subject' => 'Photobooth Event',
@@ -512,9 +510,8 @@ it('also supports a full proforma that has actually been paid', function () {
         ->and($proforma->fresh()->conversion_reason)->toBe('payment_received')->and($proforma->fresh()->converted_by)->toBe(17);
 });
 
-it('issues the remaining invoice while DP is partial and closes DP with independently verified withholding', function () {
+it('issues the remaining invoice while DP is partial and lets finance close the DP balance without a new payment', function () {
     DB::table('users')->insert(['id' => 7, 'name' => 'Finance']);
-    Storage::fake('local');
     $dp = $this->billing->approveProforma($this->proformas->create($this->quote, array_replace($this->input, ['billing_amount' => 5000000])), 7);
     paymentVoidLogin($this, ['invoices.view', 'invoices.payment']);
     $this->post(route('admin.invoices.payments.store', $dp->id), [
@@ -529,33 +526,28 @@ it('issues the remaining invoice while DP is partial and closes DP with independ
     $summary = proformaFinancialData()['financialSummary'];
     expect($summary['invoiced'])->toBe(10000000.0)->and($summary['received'])->toBe(4000000.0)->and($summary['outstanding'])->toBe(6000000.0);
 
-    $verify = route('admin.invoices.withholding.verify', $dp->id);
-    $this->postJson($verify, [])->assertUnauthorized();
-    paymentVoidLogin($this, ['invoices.view', 'invoices.payment', 'invoices.withholding']);
-    $proof = fn (float $amount): array => [
-        'amount' => $amount, 'reference_number' => 'BP-2026-01', 'confirmed' => 1,
-        'receipt' => UploadedFile::fake()->createWithContent('bukti-potong.pdf', "%PDF-1.4\n%%EOF\n"),
-    ];
-    $this->postJson($verify, $proof(1000001))->assertJsonValidationErrors('amount');
-    expect(Storage::disk('local')->allFiles())->toBe([]);
+    $close = route('admin.invoices.manual-settlement.store', $dp->id);
+    $payload = ['balance_due' => 1000000, 'reason' => 'Sisa tagihan disetujui untuk ditutup Finance.'];
+    $this->postJson($close, $payload)->assertUnauthorized();
+    paymentVoidLogin($this, ['invoices.view', 'invoices.manual-settlement']);
+    $this->postJson($close, array_replace($payload, ['balance_due' => 1000001]))->assertJsonValidationErrors('balance_due');
+    $this->postJson($close, ['balance_due' => 1000000])->assertJsonValidationErrors('reason');
     $this->travelTo(now()->parse('2026-10-13 11:00:00'));
-    $this->post($verify, $proof(1000000))->assertSessionHasNoErrors()->assertRedirect();
-    $this->postJson($verify, $proof(1000000))->assertJsonValidationErrors('amount');
+    $this->post($close, $payload)->assertSessionHasNoErrors()->assertRedirect();
+    $this->postJson($close, $payload)->assertJsonValidationErrors('balance_due');
 
     $dp->refresh();
     expect($dp->status)->toBe('paid')->and((float) $dp->paid_amount)->toBe(4000000.0)
-        ->and((float) $dp->balance_due)->toBe(0.0)->and((float) $dp->verified_withholding_amount)->toBe(1000000.0)
-        ->and($dp->withholding_verification['verified_by'])->toBe(7)->and(Payment::count())->toBe(1);
-    $this->get(route('admin.invoices.withholding.proof', $dp->id))->assertDownload('bukti-potong.pdf');
+        ->and((float) $dp->balance_due)->toBe(0.0)->and((float) $dp->manual_settlement_amount)->toBe(1000000.0)
+        ->and($dp->manual_settlement)->toMatchArray(['settled_by' => 7, 'reason' => $payload['reason']])
+        ->and(Payment::count())->toBe(1);
     expect(app(PaymentVoidService::class)->preview($dp->id, Payment::firstOrFail()->id)['after'])
         ->toMatchArray(['status' => 'partial', 'paid_amount' => 0.0, 'balance_due' => 4000000.0]);
     $summary = proformaFinancialData()['financialSummary'];
     expect($summary['invoiced'])->toBe(10000000.0)->and($summary['received'])->toBe(4000000.0)->and($summary['outstanding'])->toBe(5000000.0);
     expect(app(FinancialReportAuditService::class)->audit(['year' => 2026, 'month' => 10])['ok'])->toBeTrue();
     app(PaymentService::class)->addPayment($settlement, ['amount' => 5000000, 'paid_at' => '2026-10-12 11:00:00']);
-    $commission = app(SalesCommissionExportService::class)->rows([])->sole();
-    expect($commission['total_received'])->toBe(9000000.0)->and($commission['commission_base'])->toBe(9000000.0)
-        ->and($commission['paid_completion_date'])->toBe('2026-10-13');
+    expect(app(SalesCommissionExportService::class)->rows([]))->toBeEmpty();
 });
 
 it('does not allow the legacy generation service to bypass proforma', function () {

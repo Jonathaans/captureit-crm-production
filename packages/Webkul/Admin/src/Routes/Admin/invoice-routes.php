@@ -8,9 +8,9 @@ use Webkul\Admin\Http\Controllers\Invoice\FinancialReportController;
 use Webkul\Admin\Http\Controllers\Invoice\InvoiceCancellationController;
 use Webkul\Admin\Http\Controllers\Invoice\InvoiceController;
 use Webkul\Admin\Http\Controllers\Invoice\InvoiceDeliveryOrderController;
+use Webkul\Admin\Http\Controllers\Invoice\InvoiceManualSettlementController;
 use Webkul\Admin\Http\Controllers\Invoice\InvoicePaymentController;
 use Webkul\Admin\Http\Controllers\Invoice\InvoiceReplacementController;
-use Webkul\Admin\Http\Controllers\Invoice\InvoiceWithholdingController;
 use Webkul\Admin\Http\Controllers\Invoice\PaymentVoidController;
 use Webkul\Admin\Http\Controllers\Invoice\ProformaInvoiceController;
 use Webkul\Admin\Http\Controllers\PurchaseOrder\PurchaseOrderController;
@@ -279,8 +279,5 @@ Route::controller(InvoiceController::class)
 Route::get('invoices/{invoiceId}/payments/{paymentId}/receipt', [InvoicePaymentController::class, 'receipt'])
     ->whereNumber(['invoiceId', 'paymentId'])->name('admin.invoices.payments.receipt');
 
-Route::post('invoices/{invoiceId}/withholding', [InvoiceWithholdingController::class, 'verify'])
-    ->whereNumber('invoiceId')->name('admin.invoices.withholding.verify');
-
-Route::get('invoices/{invoiceId}/withholding/proof', [InvoiceWithholdingController::class, 'proof'])
-    ->whereNumber('invoiceId')->name('admin.invoices.withholding.proof');
+Route::post('invoices/{invoiceId}/manual-settlement', [InvoiceManualSettlementController::class, 'store'])
+    ->whereNumber('invoiceId')->name('admin.invoices.manual-settlement.store');

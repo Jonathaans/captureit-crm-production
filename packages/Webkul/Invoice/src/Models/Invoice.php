@@ -65,19 +65,19 @@ class Invoice extends Model implements InvoiceContract
         'shipping_address' => 'array',
         'issued_at' => 'datetime',
         'due_at' => 'datetime',
-        'withholding_verification' => 'array',
+        'manual_settlement' => 'array',
     ];
 
-    /** Cash due after agreed deductions and independently verified withholding. */
+    /** Cash due after agreed deductions and any manual balance closure. */
     public function cashPayable(): float
     {
-        return round(max(0, (float) $this->grand_total - (float) $this->pph_amount - (float) $this->verified_withholding_amount), 4);
+        return round(max(0, (float) $this->grand_total - (float) $this->pph_amount - (float) $this->manual_settlement_amount), 4);
     }
 
     public function paymentPosition(float $received): array
     {
         $balance = round(max(0, $this->cashPayable() - $received), 4);
-        $hasSettlement = $received > 0 || (float) $this->verified_withholding_amount > 0;
+        $hasSettlement = $received > 0 || (float) $this->manual_settlement_amount > 0;
 
         return [
             'paid_amount' => $received,
@@ -86,15 +86,13 @@ class Invoice extends Model implements InvoiceContract
         ];
     }
 
-    public function canVerifyWithholding(): bool
+    public function canSettleManually(): bool
     {
-        return $this->billing_type === 'down_payment'
-            && $this->status === 'partial'
+        return $this->status === 'partial'
             && ! in_array($this->event_status, ['cancel', 'cancelled', 'canceled'], true)
             && (float) $this->balance_due > 0
             && (float) $this->paid_amount > 0
-            && (float) $this->pph_amount === 0.0
-            && $this->withholding_verification === null;
+            && $this->manual_settlement === null;
     }
 
     public function quote()

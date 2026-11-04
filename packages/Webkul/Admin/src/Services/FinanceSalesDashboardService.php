@@ -197,7 +197,7 @@ class FinanceSalesDashboardService
             .'FROM payments AS crm_dashboard_payments '
             .'WHERE crm_dashboard_payments.invoice_id = invoices.id '
             .'AND NOT EXISTS (SELECT 1 FROM payment_voids WHERE payment_voids.payment_id = crm_dashboard_payments.id)) '
-            .'< (COALESCE(invoices.grand_total, 0) - COALESCE(invoices.pph_amount, 0) - invoices.verified_withholding_amount)'
+            .'< (COALESCE(invoices.grand_total, 0) - COALESCE(invoices.pph_amount, 0) - invoices.manual_settlement_amount)'
         );
     }
 
@@ -208,7 +208,7 @@ class FinanceSalesDashboardService
             .'WHERE crm_focus_payments.invoice_id = invoices.id '
             .'AND NOT EXISTS (SELECT 1 FROM payment_voids WHERE payment_voids.payment_id = crm_focus_payments.id))';
 
-        $creditedSql = '('.$paidSql.' + invoices.verified_withholding_amount)';
+        $creditedSql = '('.$paidSql.' + invoices.manual_settlement_amount)';
         match ($focus) {
             'unpaid' => $query->whereRaw($creditedSql.' <= 0'),
             'partial' => $query
@@ -294,7 +294,7 @@ class FinanceSalesDashboardService
         $invoiceValue = round((float) $invoice->grand_total, 2);
         $paid = round((float) ($invoice->dashboard_paid_total ?? 0), 2);
         $outstanding = round(max(0, $invoice->cashPayable() - $paid), 2);
-        $hasCredit = $paid + (float) $invoice->verified_withholding_amount > 0.009;
+        $hasCredit = $paid + (float) $invoice->manual_settlement_amount > 0.009;
         $dueAt = $invoice->due_at ? Carbon::parse($invoice->due_at)->startOfDay() : null;
         $today = today()->startOfDay();
         $daysOverdue = $dueAt && $dueAt->lt($today)

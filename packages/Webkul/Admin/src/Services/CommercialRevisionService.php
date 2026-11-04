@@ -313,9 +313,9 @@ class CommercialRevisionService
             $paid = $this->paid($before, $invoice['id']);
             $this->ensure(abs($paid - (float) $invoice['paid_amount']) < 0.0001, 'payments', 'Total riwayat pembayaran berbeda dari saldo invoice '.$invoice['invoice_number'].'. Periksa pembayaran sebelum revisi.');
             $pph = $this->documentPph($header, $kind, $amount, $dpAmount);
-            if ((float) ($invoice['verified_withholding_amount'] ?? 0) > 0) {
+            if ((float) ($invoice['manual_settlement_amount'] ?? 0) > 0) {
                 $this->ensure($amount === (float) $invoice['grand_total'] && $pph === (float) $invoice['pph_amount'],
-                    'billing', 'Nominal invoice dengan bukti potong terverifikasi harus sesuai dengan dokumen yang sudah diperiksa.');
+                    'billing', 'Nominal invoice yang pernah ditutup manual harus sesuai dengan penutupan saldo yang tercatat.');
             }
             $cash = $this->money($amount - $pph);
             $this->ensure($cash >= $paid, 'items', 'Nilai revisi '.$invoice['invoice_number'].' lebih kecil dari pembayaran yang sudah masuk. Selesaikan kelebihan pembayaran terlebih dahulu.');

@@ -748,14 +748,6 @@
                                     Payment Status
                                 </label>
 
-                                {{-- Keep current value for backward compatibility while
-                                     InvoiceController is being hardened to calculate it automatically. --}}
-                                <input
-                                    type="hidden"
-                                    name="status"
-                                    value="{{ $invoice->status }}"
-                                >
-
                                 <div
                                     class="rounded-xl border p-4"
                                     style="
@@ -805,7 +797,7 @@
                                 </div>
 
                                 <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                                    Ubah status melalui pencatatan payment di halaman Manage Invoice, bukan secara manual.
+                                    Status mengikuti pembayaran dan penutupan saldo yang dicatat di detail invoice.
                                 </p>
                             </div>
                         </div>

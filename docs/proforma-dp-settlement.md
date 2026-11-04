@@ -23,9 +23,9 @@ quotation yang sama, bukan quotation baru. Lihat [panduan penggantian DP](invoic
 
 Pelunasan diterbitkan manual sesuai perjanjian. Proforma pelunasan tersedia setelah invoice DP aktif terbit, termasuk saat DP masih UNPAID atau PARTIAL. Nominal pelunasan mengikuti sisa nilai proyek setelah nominal invoice DP. Tanggal penerimaan dan periode keuangan mengikuti validasi yang sama.
 
-Untuk DP dengan PPh yang belum diperhitungkan, masukkan transfer aktual melalui **Input Payment**. Dengan invoice DP Rp5 juta dan transfer Rp4 juta, status menjadi PARTIAL dan piutang DP Rp1 juta. Setelah Finance memeriksa bukti potong, buka **Bukti Potong** di detail invoice, isi nomor dan nominalnya, unggah dokumen, lalu konfirmasi verifikasi. Jika potongan Rp1 juta, piutang DP menjadi nol dan status menjadi PAID. Satu bukti potong disimpan per invoice DP. Laporan penerimaan mengikuti transaksi Payment. Berikan izin **Verifikasi Bukti Potong** dan **Lihat Invoice** kepada role Finance yang menangani dokumen ini.
+Masukkan transfer aktual melalui **Input Payment**. Dengan invoice DP Rp5 juta dan transfer Rp4 juta, status menjadi PARTIAL dan piutang DP Rp1 juta. Jika Finance sudah memutuskan sisa tagihan tidak perlu ditagih, buka **Pelunasan Manual** di detail invoice PARTIAL. Isi alasan dan klik **Tandai Lunas Manual**. Sisa tagihan menjadi Rp0 dan status menjadi PAID. Penutupan manual dicatat sekali per invoice dengan nominal, alasan, pengguna, dan waktu. Penerimaan kas tetap Rp4 juta. Berikan izin **Tandai Invoice Lunas Manual** dan **Lihat Invoice** kepada role Finance yang berwenang.
 
-Jalankan migrasi `2026_11_04_150000_add_verified_withholding_to_invoices` saat deploy. Sertakan folder penyimpanan privat `invoice-withholding-proofs` dalam backup.
+Jalankan migrasi `2026_11_04_150000_add_manual_settlement_to_invoices` saat deploy.
 
 ## Konsistensi data
 

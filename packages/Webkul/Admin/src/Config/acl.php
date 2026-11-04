@@ -122,9 +122,9 @@ return [
         'route' => ['admin.invoices.payments.store', 'admin.proformas.payment'],
         'sort' => 3,
     ], [
-        'key' => 'invoices.withholding',
-        'name' => 'Verifikasi Bukti Potong',
-        'route' => ['admin.invoices.withholding.verify', 'admin.invoices.withholding.proof'],
+        'key' => 'invoices.manual-settlement',
+        'name' => 'Tandai Invoice Lunas Manual',
+        'route' => 'admin.invoices.manual-settlement.store',
         'sort' => 3,
     ], [
         'key' => 'invoices.payment-void',

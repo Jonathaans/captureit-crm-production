@@ -135,6 +135,31 @@ it('shows a paid DP against its saved project value on screen and in print', fun
         ->toContain('DP Lunas')->not->toContain('Total Deal', 'Remaining After Invoice');
 });
 
+it('lets finance mark a regular partial invoice paid and shows its manual closure reason', function () {
+    $page = route('admin.invoices.show', $this->invoice->id);
+    $close = route('admin.invoices.manual-settlement.store', $this->invoice->id);
+    $payload = ['balance_due' => 750000, 'reason' => 'Penyesuaian saldo disetujui Finance.'];
+    $this->postJson($close, $payload)->assertJsonValidationErrors('balance_due');
+    $this->post(route('admin.invoices.payments.store', $this->invoice->id), receiptPayload())
+        ->assertSessionHasNoErrors()->assertRedirect();
+    $this->actingAs(receiptUser(['invoices.view', 'invoices.payment']), 'user');
+    $this->get($page)->assertOk()->assertDontSee('Tandai Lunas Manual');
+    $personId = DB::table('persons')->insertGetId(['name' => 'Customer']);
+    $item = $this->invoice->items()->create(['name' => 'Photobooth', 'unit' => 'pcs', 'quantity' => 1, 'price' => 1000000, 'total' => 1000000]);
+    $this->put(route('admin.invoices.update', $this->invoice->id), [
+        'person_id' => $personId, 'subject' => 'Judul diperbarui', 'status' => 'paid',
+        'items' => [$item->id => ['name' => 'Photobooth', 'unit' => 'pcs', 'quantity' => 1, 'price' => 1000000]],
+    ])->assertSessionHasNoErrors()->assertRedirect();
+    expect($this->invoice->fresh()->status)->toBe('partial');
+    $this->actingAs(receiptUser(['invoices.view', 'invoices.manual-settlement']), 'user');
+    $this->get($page)->assertOk()->assertSee('Tandai Lunas Manual');
+    $this->post($close, $payload)->assertSessionHasNoErrors()->assertRedirect();
+    $this->get($page)->assertOk()->assertSee($payload['reason'])->assertDontSee('Tandai Lunas Manual');
+    expect($this->invoice->fresh()->status)->toBe('paid')
+        ->and((float) $this->invoice->fresh()->balance_due)->toBe(0.0)
+        ->and((float) Payment::sum('amount'))->toBe(250000.0);
+});
+
 it('stores real payment receipts privately and updates invoice and financial report exactly once', function (string $extension, string $mime) {
     $file = receiptFile($extension);
     $content = file_get_contents($file->getRealPath());

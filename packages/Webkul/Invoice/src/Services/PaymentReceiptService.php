@@ -29,7 +29,7 @@ class PaymentReceiptService
         }
     }
 
-    public function store(Invoice $invoice, UploadedFile $file, string $directory = 'invoice-payment-receipts'): array
+    private function store(Invoice $invoice, UploadedFile $file): array
     {
         $mime = $file->isValid() ? $file->getMimeType() : null;
         $bytes = $file->isValid() ? $file->getSize() : 0;
@@ -49,7 +49,7 @@ class PaymentReceiptService
         }
 
         $name = mb_substr(preg_replace('/[\x00-\x1F\x7F\\\\\/]/u', '_', mb_scrub($file->getClientOriginalName(), 'UTF-8')), 0, 240);
-        $path = $directory.'/'.$invoice->id.'/'.Str::uuid().'.'.$extension;
+        $path = 'invoice-payment-receipts/'.$invoice->id.'/'.Str::uuid().'.'.$extension;
         $stream = fopen($file->getRealPath(), 'rb');
         if ($stream === false) {
             throw ValidationException::withMessages(['receipt' => 'Bon tidak dapat dibaca. Pilih kembali file.']);
