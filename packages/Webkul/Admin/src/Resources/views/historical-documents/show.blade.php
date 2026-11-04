@@ -2,7 +2,14 @@
     <x-slot:title>Periksa Data Lama</x-slot>
     @include('admin::invoices.partials.workspace-styles')
     <div class="crm-finance-workspace">
-        <header><a class="fw-link" href="{{ route('admin.historical-documents.index') }}">&larr; Data lama</a><p class="fw-eyebrow" style="margin-top:20px">{{ $batch->source }}</p><h1>{{ $batch->status === 'imported' ? 'Data berhasil disimpan' : ($batch->status === 'mapping' ? 'Cocokkan kolom' : 'Periksa sebelum menyimpan') }}</h1><p class="fw-subtitle">{{ $batch->status === 'imported' ? 'Dokumen tersedia di daftar Quotation dan Invoice.' : 'Belum ada quotation, invoice, atau pembayaran yang disimpan.' }}</p></header>
+        <header class="fw-header">
+            <div>
+                <p class="fw-eyebrow">Invoice Lama · {{ $batch->source }}</p>
+                <h1>{{ $batch->status === 'imported' ? 'Data berhasil disimpan' : ($batch->status === 'mapping' ? 'Cocokkan kolom' : 'Periksa sebelum menyimpan') }}</h1>
+                <p class="fw-subtitle">{{ $batch->status === 'imported' ? 'Buka dokumen tersimpan untuk melihat detailnya.' : 'Belum ada quotation, invoice, atau pembayaran yang disimpan.' }}</p>
+            </div>
+            <a class="secondary-button" href="{{ route('admin.historical-documents.index') }}">&larr; Kembali ke Invoice Lama</a>
+        </header>
         @include('admin::historical-documents.errors')
         @if ($batch->status !== 'imported' && $batch->expires_at->isPast())
             <p class="fw-note">Preview sudah kedaluwarsa. Silakan input atau unggah kembali untuk memeriksa data terbaru.</p>

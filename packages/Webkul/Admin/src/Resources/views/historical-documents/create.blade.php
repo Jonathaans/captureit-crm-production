@@ -4,7 +4,14 @@
     @push('styles')<style>.legacy-rows input,.legacy-rows select{width:100%;padding:10px;border:1px solid var(--fw-line);border-radius:8px;background:var(--fw-bg);color:var(--fw-text);margin:4px 0}.legacy-rows td{min-width:130px}.legacy-rows td:first-child{min-width:250px}.legacy-rows td:last-child{min-width:60px}</style>@endpush
     @php($d = old('documents.0', $document ?? ['type' => request('type', 'invoice'), 'items' => [[]], 'payments' => []]))
     <div class="crm-finance-workspace">
-        <header><a class="fw-link" href="{{ route('admin.historical-documents.index') }}">&larr; Data lama</a><h1 style="margin-top:16px">Input dokumen lama</h1><p class="fw-subtitle">Nomor dan tanggal mengikuti dokumen asli. Periksa preview sebelum menyimpan.</p></header>
+        <header class="fw-header">
+            <div>
+                <p class="fw-eyebrow">Invoice Lama</p>
+                <h1>Input dokumen lama</h1>
+                <p class="fw-subtitle">Gunakan nomor dan tanggal dokumen asli. Periksa ringkasan sebelum menyimpan.</p>
+            </div>
+            <a class="secondary-button" href="{{ route('admin.historical-documents.index') }}">&larr; Kembali ke Invoice Lama</a>
+        </header>
         @include('admin::historical-documents.errors')
         <form method="POST" action="{{ route('admin.historical-documents.preview') }}" class="fw-stack" id="historical-form">@csrf
             <section class="fw-card fw-pad"><h2 class="fw-title" style="margin-bottom:20px">Identitas dokumen</h2><div class="fw-form-grid">

@@ -8,6 +8,6 @@ class QuoteNumberService
 {
     public function generate(): string
     {
-        return app(DocumentNumbers::class)->next('quote', 'QT '.now()->format('ym').'-');
+        return app(DocumentNumbers::class)->nextForDate('quote', now());
     }
 }

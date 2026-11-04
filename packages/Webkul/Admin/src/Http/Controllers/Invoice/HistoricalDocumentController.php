@@ -13,6 +13,7 @@ use Webkul\Admin\Models\HistoricalDocumentBatch;
 use Webkul\Admin\Services\HistoricalDocumentService;
 use Webkul\Admin\Services\HistoricalWorkbook;
 use Webkul\Core\Support\BusinessUnit;
+use Webkul\Invoice\Models\Invoice;
 
 class HistoricalDocumentController extends Controller
 {
@@ -26,9 +27,18 @@ class HistoricalDocumentController extends Controller
     public function index()
     {
         $actor = $this->authorizeImport();
+        $invoices = null;
+        if (bouncer()->hasPermission('invoices.view')) {
+            $owners = bouncer()->getAuthorizedUserIds();
+            $invoices = Invoice::query()->whereNotNull('historical_batch_id')
+                ->when($owners !== null, fn ($query) => $query->whereIn('user_id', $owners))
+                ->orderByDesc('issued_at')->orderByDesc('id')
+                ->paginate(15, ['id', 'invoice_number', 'issued_at', 'subject', 'status'], 'invoices_page');
+        }
 
         return view('admin::historical-documents.index', [
-            'batches' => HistoricalDocumentBatch::where('created_by', $actor)->latest()->paginate(15),
+            'batches' => HistoricalDocumentBatch::where('created_by', $actor)->latest()->paginate(15)->withQueryString(),
+            'invoices' => $invoices?->withQueryString(),
         ]);
     }
 

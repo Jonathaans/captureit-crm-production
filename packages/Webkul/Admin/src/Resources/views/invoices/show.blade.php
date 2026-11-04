@@ -107,6 +107,15 @@
                 <a href="{{ route('admin.commercial-revisions.edit', ['invoice', $invoice->id]) }}" class="secondary-button">Revisi Transaksi</a>
             @endif
 
+            @if (bouncer()->hasPermission('invoices.revise') && in_array($invoice->status, ['unpaid', 'partial', 'paid']) && ! in_array($invoice->event_status, ['cancel', 'cancelled', 'canceled']))
+                @php
+                    $authorizedOwners = bouncer()->getAuthorizedUserIds();
+                @endphp
+                @if ($authorizedOwners === null || in_array($invoice->user_id, $authorizedOwners))
+                    <a href="{{ route('admin.document-dates.edit', ['invoice', $invoice->id]) }}" class="secondary-button">Ubah Tanggal Dokumen</a>
+                @endif
+            @endif
+
             @if ($invoice->quote_id && in_array($invoice->billing_type ?: 'full_payment', ['down_payment', 'full_payment', 'full']) && $invoice->status === 'unpaid' && $invoice->event_status === 'confirm'
                 && bouncer()->hasPermission('invoices.view') && bouncer()->hasPermission('invoices.revise') && bouncer()->hasPermission('invoices.generate'))
                 <a href="{{ route('admin.invoices.replacements.preview', $invoice->id) }}" class="secondary-button">{{ $invoice->billing_type === 'down_payment' ? 'Ganti ke Full Payment' : 'Ganti ke DP' }}</a>

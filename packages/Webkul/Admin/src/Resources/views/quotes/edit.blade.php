@@ -35,6 +35,7 @@
 
         @if (bouncer()->hasPermission('invoices.revise'))
             <a href="{{ route('admin.commercial-revisions.edit', ['quote', $quote->id]) }}" class="secondary-button">Revisi Transaksi</a>
+            <a href="{{ route('admin.document-dates.edit', ['quote', $quote->id]) }}" class="secondary-button">Ubah Tanggal Dokumen</a>
         @endif
 
         @if (bouncer()->hasPermission('invoices.generate'))

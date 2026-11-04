@@ -678,7 +678,7 @@ class FlexibleQuoteBillingService
 
     private function nextInvoiceNumber(): string
     {
-        return app(DocumentNumbers::class)->next('invoice', 'INV '.now()->format('ym').'-');
+        return app(DocumentNumbers::class)->nextForDate('invoice', now());
     }
 
     /**
