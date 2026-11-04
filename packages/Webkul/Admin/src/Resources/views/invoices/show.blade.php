@@ -27,6 +27,8 @@
         ?? $invoice->deliveryOrders->sortBy('id')->first();
 
     $billToIdentity = $invoice->billToIdentity();
+    $isPaidDp = $invoice->status === 'paid' && $invoice->billing_type === 'down_payment';
+    $downPaymentSummary = \Webkul\Invoice\Support\BillingDescription::downPaymentSummary($invoice->getAttributes());
 @endphp
 
 
@@ -61,7 +63,7 @@
                     </span>
                 </div>
                 {{-- CRM_INVOICE_FLEXIBLE_BILLING_V1 --}}
-                @if ($invoice->billing_locked_at)
+                @if ($invoice->billing_locked_at && ! $isPaidDp)
                     @php
                         $billingTypeLabel = match ($invoice->billing_type) {
                             'down_payment' => 'DOWN PAYMENT',
@@ -77,7 +79,7 @@
                     <span class="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700">VOID / DIBATALKAN</span>
                 @elseif ($invoice->status === 'paid')
                     <span class="rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                        PAID
+                        {{ $isPaidDp ? 'DP Lunas' : 'PAID' }}
                     </span>
                 @elseif ($invoice->status === 'partial')
                     <span class="rounded-full bg-yellow-100 px-3 py-1 text-xs font-semibold text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400">
@@ -685,6 +687,11 @@
                         </div>
                     </div>
                 </div>
+                @if ($downPaymentSummary)
+                    <p class="border-t border-gray-200 px-6 py-4 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300">
+                        {{ $downPaymentSummary }}
+                    </p>
+                @endif
             </div>
 
 

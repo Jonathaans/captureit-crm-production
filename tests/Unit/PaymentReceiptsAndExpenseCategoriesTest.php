@@ -115,6 +115,25 @@ function receiptReport(): array
     return app(FinancialReportController::class)->index(Request::create('/', 'GET', ['year' => 2026, 'month' => 10]))->getData();
 }
 
+it('shows a paid DP against its saved project value on screen and in print', function () {
+    $quoteId = DB::table('quotes')->insertGetId(['quote_number' => 'QT-DP-01', 'grand_total' => 20000000]);
+    DB::table('invoices')->where('id', $this->invoice->id)->update([
+        'quote_id' => $quoteId, 'billing_type' => 'down_payment', 'quote_total_snapshot' => 10000000,
+        'status' => 'paid', 'grand_total' => 3000000, 'paid_amount' => 3000000, 'balance_due' => 0,
+    ]);
+    $page = route('admin.invoices.show', $this->invoice->id);
+    $summary = 'Down Payment Rp3.000.000 dari total nilai proyek Rp10.000.000.';
+    $this->get($page)->assertOk()->assertSee('DP Lunas')->assertSeeInOrder(['Grand Total', $summary, 'Payment History']);
+    expect(view('admin::invoices.pdf', ['invoice' => $this->invoice->fresh()])->render())
+        ->toContain('DP Lunas', $summary);
+
+    // A missing historical snapshot must never display a later quotation total.
+    DB::table('invoices')->where('id', $this->invoice->id)->update(['quote_total_snapshot' => null]);
+    $this->get($page)->assertOk()->assertSee('DP Lunas')->assertDontSee('dari total nilai proyek');
+    expect(view('admin::invoices.pdf', ['invoice' => $this->invoice->fresh()])->render())
+        ->toContain('DP Lunas')->not->toContain('dari total nilai proyek');
+});
+
 it('stores real payment receipts privately and updates invoice and financial report exactly once', function (string $extension, string $mime) {
     $file = receiptFile($extension);
     $content = file_get_contents($file->getRealPath());
