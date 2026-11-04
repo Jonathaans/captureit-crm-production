@@ -125,13 +125,14 @@ it('shows a paid DP against its saved project value on screen and in print', fun
     $summary = 'Down Payment Rp3.000.000 dari total nilai proyek Rp10.000.000.';
     $this->get($page)->assertOk()->assertSee('DP Lunas')->assertSeeInOrder(['Grand Total', $summary, 'Payment History']);
     expect(view('admin::invoices.pdf', ['invoice' => $this->invoice->fresh()])->render())
-        ->toContain('DP Lunas', $summary);
+        ->toContain('DP Lunas', 'Total Deal', 'Remaining After Invoice', 'Rp 10.000.000', 'Rp 7.000.000')
+        ->not->toContain($summary);
 
     // A missing historical snapshot must never display a later quotation total.
     DB::table('invoices')->where('id', $this->invoice->id)->update(['quote_total_snapshot' => null]);
     $this->get($page)->assertOk()->assertSee('DP Lunas')->assertDontSee('dari total nilai proyek');
     expect(view('admin::invoices.pdf', ['invoice' => $this->invoice->fresh()])->render())
-        ->toContain('DP Lunas')->not->toContain('dari total nilai proyek');
+        ->toContain('DP Lunas')->not->toContain('Total Deal', 'Remaining After Invoice');
 });
 
 it('stores real payment receipts privately and updates invoice and financial report exactly once', function (string $extension, string $mime) {

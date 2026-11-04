@@ -765,7 +765,7 @@ it('revises long multiline addresses without truncating linked documents or impo
     expect($this->quote->fresh()->billing_address['address'])->toBe($address);
 });
 
-it('prints only subtotal discount and the stored grand total for all billing types without changing finance data', function (string $type, bool $grossUp) {
+it('prints the stored totals and DP deal context without exposing tax or changing finance data', function (string $type, bool $grossUp) {
     $pf = revisionProforma($this->quote, $type === 'full_payment' ? $type : 'down_payment');
     $input = revisionPayload('proforma', $pf->id, 10000000);
     $input['document_discount_amount'] = 500000;
@@ -792,15 +792,24 @@ it('prints only subtotal discount and the stored grand total for all billing typ
         $dom = new DOMDocument;
         @$dom->loadHTML($html);
         $xpath = new DOMXPath($dom);
-        $rows = $xpath->query('//table[@class="'.$class.'"]//tr');
-        expect($rows->length)->toBe(3);
+        $rows = $xpath->query('//table[contains(concat(" ", normalize-space(@class), " "), " '.$class.' ")]//tr');
+        $showsDeal = $template === 'admin::invoices.pdf' && $type === 'down_payment';
+        expect($rows->length)->toBe($showsDeal ? 5 : 3);
         $labels = array_map(fn ($row) => trim($row->getElementsByTagName('td')->item(0)->textContent), iterator_to_array($rows));
-        expect($labels)->toBe(['Sub Total', 'Discount', 'GRAND TOTAL']);
+        $expected = ['Sub Total', 'Discount', 'GRAND TOTAL'];
+        expect($labels)->toBe($showsDeal ? ['Total Deal', 'Remaining After Invoice', ...$expected] : $expected);
         // Ignore currency symbols/grouping but require the stored amount, including gross-up/tax.
         $number = static fn ($value) => (float) preg_replace('/[^0-9]/', '', $value) / (preg_match('/[.,]\d{2}$/', trim($value)) ? 100 : 1);
-        expect($number($rows->item(2)->getElementsByTagName('td')->item(1)->textContent))->toBe((float) $grandTotal)
-            ->and($number($rows->item(1)->getElementsByTagName('td')->item(1)->textContent))->toBe((float) $discount);
-        expect(strtolower(strip_tags($html)))->not->toContain('gross-up', 'netto', 'dipotong pelanggan', 'tax', 'adjustment', 'balance due', 'remaining after invoice', 'sisa untuk invoice pelunasan');
+        expect($number($rows->item($rows->length - 1)->getElementsByTagName('td')->item(1)->textContent))->toBe((float) $grandTotal)
+            ->and($number($rows->item($rows->length - 2)->getElementsByTagName('td')->item(1)->textContent))->toBe((float) $discount);
+        $text = strtolower(strip_tags($html));
+        if ($showsDeal) {
+            expect($number($rows->item(0)->getElementsByTagName('td')->item(1)->textContent))->toBe((float) $invoice->quote_total_snapshot)
+                ->and($number($rows->item(1)->getElementsByTagName('td')->item(1)->textContent))->toBe((float) $invoice->remaining_amount_snapshot);
+        } else {
+            expect($text)->not->toContain('total deal', 'remaining after invoice');
+        }
+        expect($text)->not->toContain('quote contract total', 'gross-up', 'netto', 'dipotong pelanggan', 'tax', 'adjustment', 'balance due', 'sisa untuk invoice pelunasan');
     }
     expect($this->service->preview('invoice', $invoice->id)['state'])->toBe($before)
         ->and(revisionReport()['financialSummary'])->toBe($financial)
