@@ -807,9 +807,9 @@ it('prints the stored totals and DP deal context without exposing tax or changin
             expect($number($rows->item(0)->getElementsByTagName('td')->item(1)->textContent))->toBe((float) $invoice->quote_total_snapshot)
                 ->and($number($rows->item(1)->getElementsByTagName('td')->item(1)->textContent))->toBe((float) $invoice->remaining_amount_snapshot);
         } else {
-            expect($text)->not->toContain('total deal', 'remaining after invoice');
+            expect($text)->not->toContain('total deal', 'remaining after invoice', 'balance due');
         }
-        expect($text)->not->toContain('quote contract total', 'gross-up', 'netto', 'dipotong pelanggan', 'tax', 'adjustment', 'balance due', 'sisa untuk invoice pelunasan');
+        expect($text)->not->toContain('quote contract total', 'gross-up', 'netto', 'dipotong pelanggan', 'tax', 'adjustment', 'sisa untuk invoice pelunasan');
     }
     expect($this->service->preview('invoice', $invoice->id)['state'])->toBe($before)
         ->and(revisionReport()['financialSummary'])->toBe($financial)

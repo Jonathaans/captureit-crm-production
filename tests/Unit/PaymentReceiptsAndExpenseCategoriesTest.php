@@ -160,6 +160,31 @@ it('lets finance mark a regular partial invoice paid and shows its manual closur
         ->and((float) Payment::sum('amount'))->toBe(250000.0);
 });
 
+it('prints the DP cash received balance and payment status directly below the grand total', function () {
+    DB::table('invoices')->where('id', $this->invoice->id)->update([
+        'billing_type' => 'down_payment', 'quote_total_snapshot' => 10000000,
+        'grand_total' => 5000000, 'balance_due' => 5000000,
+    ]);
+    $readSummary = function (): array {
+        $html = view('admin::invoices.pdf', ['invoice' => $this->invoice->fresh()])->render();
+        $dom = new DOMDocument;
+        @$dom->loadHTML($html);
+        $xpath = new DOMXPath($dom);
+        $rows = $xpath->query('//table[tr[@class="grand-total"]]/following-sibling::table[1][@aria-label="Payment Summary"]/tr');
+        expect($rows->length)->toBe(3);
+
+        return array_map(fn ($row) => trim($row->getElementsByTagName('td')->item(1)->textContent), iterator_to_array($rows));
+    };
+    expect($readSummary())->toBe(['Rp 0', 'Rp 5.000.000', 'UNPAID']);
+    $this->post(route('admin.invoices.payments.store', $this->invoice->id), array_replace(receiptPayload(), ['amount' => 4000000]))
+        ->assertSessionHasNoErrors()->assertRedirect();
+    expect($readSummary())->toBe(['Rp 4.000.000', 'Rp 1.000.000', 'PARTIAL']);
+    $this->post(route('admin.invoices.manual-settlement.store', $this->invoice->id), [
+        'balance_due' => 1000000, 'reason' => 'Sisa ditutup atas persetujuan Finance.',
+    ])->assertSessionHasNoErrors()->assertRedirect();
+    expect($readSummary())->toBe(['Rp 4.000.000', 'Rp 0', 'PAID']);
+});
+
 it('stores real payment receipts privately and updates invoice and financial report exactly once', function (string $extension, string $mime) {
     $file = receiptFile($extension);
     $content = file_get_contents($file->getRealPath());
