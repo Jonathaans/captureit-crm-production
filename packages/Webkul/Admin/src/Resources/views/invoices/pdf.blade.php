@@ -115,6 +115,7 @@
 
         /* CRM_INVOICE_FLEXIBLE_BILLING_V1 */
         $billingType = $invoice->billing_type ?: 'full_payment';
+        $downPaymentSummary = \Webkul\Invoice\Support\BillingDescription::downPaymentSummary($invoice->getAttributes());
 
         $billingLabel = match ($billingType) {
             'down_payment' => 'DOWN PAYMENT',
@@ -228,6 +229,12 @@
             text-align: center;
             transform: rotate(-15deg);
             transform-origin: center;
+        }
+
+        .paid-stamp-dp {
+            font-size: 21px;
+            letter-spacing: 1px;
+            white-space: nowrap;
         }
 
         .document-title h1 {
@@ -415,6 +422,11 @@
             font-weight: bold;
         }
 
+        .dp-project-summary {
+            margin: 6px 0 0;
+            color: #374151;
+        }
+
         .description-box {
             margin-top: 16px;
             page-break-inside: avoid;
@@ -572,7 +584,7 @@
     <!-- Document Title -->
     <div class="document-title{{ $invoice->status === 'paid' ? ' is-paid' : '' }}">
         @if ($invoice->status === 'paid')
-            <div class="paid-stamp">Paid</div>
+            <div class="paid-stamp{{ $billingType === 'down_payment' ? ' paid-stamp-dp' : '' }}">{{ $billingType === 'down_payment' ? 'DP Lunas' : 'Paid' }}</div>
         @endif
 
         <h1>INVOICE</h1>
@@ -784,6 +796,10 @@
             </tr>
         </table>
     </div>
+
+    @if ($downPaymentSummary)
+        <p class="dp-project-summary">{{ $downPaymentSummary }}</p>
+    @endif
 
     <!-- Optional Description / Notes -->
     @if ($invoice->description)

@@ -4,6 +4,23 @@ namespace Webkul\Invoice\Support;
 
 class BillingDescription
 {
+    public static function downPaymentSummary(array $invoice): ?string
+    {
+        if (($invoice['billing_type'] ?? null) !== 'down_payment' || ($invoice['status'] ?? null) === 'void') {
+            return null;
+        }
+
+        $amount = (float) ($invoice['grand_total'] ?? 0);
+        $projectTotal = (float) ($invoice['quote_total_snapshot'] ?? 0);
+        if ($amount <= 0 || $projectTotal <= $amount) {
+            return null;
+        }
+
+        $rupiah = static fn (float $value): string => 'Rp'.number_format($value, floor($value) === $value ? 0 : 2, ',', '.');
+
+        return 'Down Payment '.$rupiah($amount).' dari total nilai proyek '.$rupiah($projectTotal).'.';
+    }
+
     public static function make(string $type, float $quoteTotal, ?string $description = null): string
     {
         $label = match ($type) {
