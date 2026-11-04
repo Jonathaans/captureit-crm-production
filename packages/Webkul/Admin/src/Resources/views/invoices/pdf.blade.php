@@ -117,6 +117,18 @@
         $billingType = $invoice->billing_type ?: 'full_payment';
         $downPaymentAmounts = \Webkul\Invoice\Support\BillingDescription::downPaymentAmounts($invoice->getAttributes());
         $summaryDecimals = $invoice->pph_gross_up ? 2 : 0;
+        $paymentPosition = $billingType === 'down_payment' && in_array($invoice->status, ['unpaid', 'partial', 'paid'], true)
+            ? $invoice->paymentPosition((float) $invoice->paid_amount)
+            : null;
+        $paymentStatus = $paymentPosition['status'] ?? $invoice->status;
+        $paymentMoney = static function (float $amount) use ($summaryDecimals): string {
+            $decimals = $summaryDecimals;
+            if ($amount !== floor($amount)) {
+                $decimals = $amount === round($amount, 2) ? 2 : 4;
+            }
+
+            return 'Rp '.number_format($amount, $decimals, ',', '.');
+        };
 
         $billingLabel = match ($billingType) {
             'down_payment' => 'DOWN PAYMENT',
@@ -396,7 +408,8 @@
             break-inside: avoid;
         }
 
-        .summary-table {
+        .summary-table,
+        .payment-summary-table {
             width: 42%;
             margin-left: auto;
         }
@@ -425,6 +438,23 @@
             color: #111827;
             font-size: 11px;
             font-weight: bold;
+        }
+
+        .payment-summary-table {
+            margin-top: 7px;
+            background: #f6f7f8;
+        }
+
+        .payment-summary-table td {
+            padding: 3px 6px;
+        }
+
+        .payment-status-paid {
+            color: #15803d;
+        }
+
+        .payment-status-partial {
+            color: #92400e;
         }
 
         .description-box {
@@ -586,8 +616,8 @@
     <div class="header-rule"></div>
 
     <!-- Document Title -->
-    <div class="document-title{{ $invoice->status === 'paid' ? ' is-paid' : '' }}">
-        @if ($invoice->status === 'paid')
+    <div class="document-title{{ $paymentStatus === 'paid' ? ' is-paid' : '' }}">
+        @if ($paymentStatus === 'paid')
             <div class="paid-stamp{{ $billingType === 'down_payment' ? ' paid-stamp-dp' : '' }}">{{ $billingType === 'down_payment' ? 'DP Lunas' : 'Paid' }}</div>
         @endif
 
@@ -809,6 +839,22 @@
                 </td>
             </tr>
         </table>
+        @if ($paymentPosition !== null)
+            <table class="payment-summary-table" aria-label="Payment Summary">
+                <tr>
+                    <td class="summary-label">Paid</td>
+                    <td class="summary-value">{{ $paymentMoney($paymentPosition['paid_amount']) }}</td>
+                </tr>
+                <tr>
+                    <td class="summary-label">Balance Due</td>
+                    <td class="summary-value">{{ $paymentMoney($paymentPosition['balance_due']) }}</td>
+                </tr>
+                <tr>
+                    <td class="summary-label">Payment Status</td>
+                    <td class="summary-value"><strong class="payment-status-{{ $paymentStatus }}">{{ strtoupper($paymentStatus) }}</strong></td>
+                </tr>
+            </table>
+        @endif
     </div>
 
     <!-- Optional Description / Notes -->
