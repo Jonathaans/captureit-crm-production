@@ -63,7 +63,8 @@ class ProformaInvoiceController extends Controller
             'notes' => ['nullable', 'string', 'max:5000'],
         ]);
         $invoice = $billing->confirmProformaPayment(
-            ProformaInvoice::findOrFail($id), $validated, auth()->guard('user')->id()
+            ProformaInvoice::findOrFail($id), $validated, auth()->guard('user')->id(),
+            $request->only(['invoice_number_mode', 'invoice_number', 'invoice_issued_at'])
         );
 
         session()->flash('success', 'Proforma dipindahkan ke Invoice '.$invoice->invoice_number.'. Status pembayaran: '.strtoupper($invoice->status).'.');
@@ -79,7 +80,8 @@ class ProformaInvoiceController extends Controller
             'confirmation_note' => ['nullable', 'string', 'max:2000'],
         ]);
         $invoice = $billing->approveProforma(
-            ProformaInvoice::findOrFail($id), auth()->guard('user')->id(), $validated['confirmation_note'] ?? null
+            ProformaInvoice::findOrFail($id), auth()->guard('user')->id(), $validated['confirmation_note'] ?? null,
+            $request->only(['invoice_number_mode', 'invoice_number', 'invoice_issued_at'])
         );
 
         return redirect()->route('admin.proformas.show', $id)->with(
