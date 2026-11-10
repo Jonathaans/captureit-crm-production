@@ -5,7 +5,7 @@
         $snapshot = $proforma->quote_snapshot['attributes'];
         $identity = $proforma->billToIdentity();
         $money = static fn ($value) => 'Rp '.number_format((float) $value, 2, ',', '.');
-        $paymentErrors = $errors->hasAny(['amount', 'paid_at', 'payment_method', 'reference_number', 'notes']);
+        $paymentErrors = old('paid_at') !== null || $errors->hasAny(['amount', 'paid_at', 'payment_method', 'reference_number', 'notes']);
     @endphp
     <div class="crm-finance-workspace">
         <header class="fw-header">
@@ -74,6 +74,7 @@
                         <form method="POST" action="{{ route('admin.proformas.approve', $proforma->id) }}" class="fw-pad">
                             @csrf
                             <p class="fw-muted">Gunakan setelah event disetujui. SPK dapat dibuat dari invoice yang diterbitkan.</p>
+                            @include('admin::invoices.partials.issuance-fields')
                             <label class="fw-check"><input type="checkbox" name="event_confirmed" value="1" required @checked(old('event_confirmed'))>Event sudah deal / disetujui.</label>
                             <label class="fw-field">Catatan konfirmasi (opsional)<textarea name="confirmation_note" maxlength="2000">{{ old('confirmation_note') }}</textarea></label>
                             <button class="primary-button mt-4" type="submit">Event sudah deal — pindahkan ke Invoice</button>
@@ -86,6 +87,7 @@
                         <form method="POST" action="{{ route('admin.proformas.payment', $proforma->id) }}" class="fw-pad">
                             @csrf
                             <p class="fw-note" style="margin-bottom:20px">Isi sesuai uang yang sudah masuk sebesar transfer netto proforma setelah potongan PPh (jika gross-up). Untuk pembayaran bertahap, gunakan konfirmasi event lalu catat penerimaan di Invoice.</p>
+                            @include('admin::invoices.partials.issuance-fields')
                             <div class="fw-form-grid">
                                 <label class="fw-field">Nominal diterima (Rp)<input name="amount" type="number" min="0.01" step="0.01" required value="{{ old('amount', $proforma->cashPayable()) }}"></label>
                                 <label class="fw-field">Waktu uang diterima<input name="paid_at" type="datetime-local" required value="{{ old('paid_at', now()->format('Y-m-d\TH:i')) }}"></label>

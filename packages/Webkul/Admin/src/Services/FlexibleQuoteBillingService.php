@@ -2,10 +2,10 @@
 
 namespace Webkul\Admin\Services;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Webkul\Core\Support\DocumentNumbers;
 use Webkul\Core\Support\SalesLineItem;
@@ -174,14 +174,14 @@ class FlexibleQuoteBillingService
         return app(ProformaInvoiceService::class)->create($quote, $input, $createdBy);
     }
 
-    public function approveProforma(ProformaInvoice $proforma, ?int $createdBy = null, ?string $note = null): Invoice
+    public function approveProforma(ProformaInvoice $proforma, ?int $createdBy = null, ?string $note = null, array $issuance = []): Invoice
     {
         Validator::make(['note' => $note], ['note' => ['nullable', 'string', 'max:2000']])->validate();
 
-        return $this->createInvoice($proforma, 'event_confirmed', $createdBy, [], $note);
+        return $this->createInvoice($proforma, 'event_confirmed', $createdBy, [], $note, $issuance);
     }
 
-    public function confirmProformaPayment(ProformaInvoice $proforma, array $payment, ?int $createdBy = null): Invoice
+    public function confirmProformaPayment(ProformaInvoice $proforma, array $payment, ?int $createdBy = null, array $issuance = []): Invoice
     {
         $payment = Validator::make($payment, [
             'amount' => ['required', 'numeric', 'decimal:0,2', 'gt:0'],
@@ -191,7 +191,7 @@ class FlexibleQuoteBillingService
             'notes' => ['nullable', 'string', 'max:5000'],
         ])->validate();
 
-        return $this->createInvoice($proforma, 'payment_received', $createdBy, $payment);
+        return $this->createInvoice($proforma, 'payment_received', $createdBy, $payment, issuance: $issuance);
     }
 
     /** Serialize numbering before acquiring quote/invoice locks. */
@@ -228,10 +228,11 @@ class FlexibleQuoteBillingService
         string $reason,
         ?int $createdBy,
         array $payment = [],
-        ?string $note = null
+        ?string $note = null,
+        array $issuance = []
     ): Invoice {
-        return $this->withInvoiceNumberLock(function () use ($proforma, $reason, $createdBy, $payment, $note) {
-            return DB::transaction(function () use ($proforma, $reason, $createdBy, $payment, $note) {
+        return $this->withInvoiceNumberLock(function () use ($proforma, $reason, $createdBy, $payment, $note, $issuance) {
+            return DB::transaction(function () use ($proforma, $reason, $createdBy, $payment, $note, $issuance) {
                 $lockedQuote = Quote::query()
                     ->with(['items', 'person.organization'])
                     ->lockForUpdate()
@@ -257,6 +258,29 @@ class FlexibleQuoteBillingService
                     throw ValidationException::withMessages(['proforma' => 'Proforma sudah dibatalkan.']);
                 }
 
+                $issuance = Validator::make(array_replace([
+                    'invoice_number_mode' => 'auto',
+                    'invoice_issued_at' => now()->toDateString(),
+                ], $issuance), [
+                    'invoice_number_mode' => ['required', 'in:auto,manual'],
+                    'invoice_issued_at' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+                    'invoice_number' => ['exclude_unless:invoice_number_mode,manual', 'required', 'string', 'max:30'],
+                ], [], [
+                    'invoice_number_mode' => 'pilihan nomor invoice',
+                    'invoice_issued_at' => 'tanggal invoice',
+                    'invoice_number' => 'nomor invoice manual',
+                ])->validate();
+                $issuedAt = CarbonImmutable::parse($issuance['invoice_issued_at']);
+                if (app(FinancialPeriodLockService::class)->isLocked($issuedAt)) {
+                    throw ValidationException::withMessages(['invoice_issued_at' => 'Periode keuangan untuk tanggal invoice sudah ditutup.']);
+                }
+                if ($proforma->dp_invoice_id) {
+                    $dp = Invoice::findOrFail($proforma->dp_invoice_id);
+                    if ($dp->issued_at && $issuedAt->lt($dp->issued_at->copy()->startOfDay())) {
+                        throw ValidationException::withMessages(['invoice_issued_at' => 'Tanggal pelunasan tidak boleh mendahului invoice DP.']);
+                    }
+                }
+
                 if ($payment) {
                     if (app(FinancialPeriodLockService::class)->isLocked($payment['paid_at'])) {
                         throw ValidationException::withMessages(['paid_at' => 'Periode keuangan untuk tanggal pembayaran sudah ditutup.']);
@@ -275,7 +299,7 @@ class FlexibleQuoteBillingService
                 $input = [
                     'billing_method' => $proforma->billing_method,
                     'billing_amount' => (float) $proforma->amount,
-                    'issued_at' => now(),
+                    'issued_at' => $issuedAt,
                     'due_at' => $proforma->due_at,
                 ];
 
@@ -359,7 +383,7 @@ class FlexibleQuoteBillingService
                 $billToIdentity = $this->resolveQuoteBillToIdentity($lockedQuote);
 
                 $invoice = Invoice::create([
-                    'invoice_number' => 'TMP-'.Str::uuid(),
+                    'invoice_number' => $this->allocateInvoiceNumber($issuance),
                     'project_code' => $lockedQuote->project_code,
                     'business_unit' => $lockedQuote->business_unit,
                     'event_date' => $lockedQuote->event_date,
@@ -427,9 +451,6 @@ class FlexibleQuoteBillingService
                     'billing_created_by' => $createdBy,
                     'billing_locked_at' => now(),
                 ])->saveQuietly();
-
-                $invoice->invoice_number = $this->nextInvoiceNumber();
-                $invoice->saveQuietly();
 
                 if ($payment) {
                     app(PaymentService::class)->addPayment($invoice, array_merge($payment, ['created_by' => $createdBy]));
@@ -676,9 +697,40 @@ class FlexibleQuoteBillingService
         return round($unbilled, self::SCALE);
     }
 
-    private function nextInvoiceNumber(): string
+    private function allocateInvoiceNumber(array $issuance): string
     {
-        return app(DocumentNumbers::class)->nextForDate('invoice', now());
+        $date = CarbonImmutable::parse($issuance['invoice_issued_at']);
+        $numbers = app(DocumentNumbers::class);
+        if ($issuance['invoice_number_mode'] === 'auto') {
+            return $numbers->nextForDate('invoice', $date);
+        }
+
+        $input = trim($issuance['invoice_number']);
+        if (! preg_match('/\A(?:INV[\s-]*)?(\d{4})-(\d+)\z/i', $input, $matches)
+            || $matches[1] !== $date->format('ym')
+            || ! trim($matches[2], '0')) {
+            throw ValidationException::withMessages([
+                'invoice_number' => 'Gunakan nomor sesuai tanggal invoice, misalnya '.$date->format('ym').'-0128. Angka urut harus lebih dari 0.',
+            ]);
+        }
+
+        $sequence = ltrim($matches[2], '0');
+        $number = 'INV '.$matches[1].'-'.str_pad($sequence, 4, '0', STR_PAD_LEFT);
+        if (strlen($number) > 30) {
+            throw ValidationException::withMessages(['invoice_number' => 'Nomor invoice maksimal 30 karakter termasuk awalan INV.']);
+        }
+
+        // Share the transaction and registry lock with auto numbering and historical imports.
+        $numbers->lock('invoice');
+        foreach ($numbers->all('invoice', locked: true) as $existing) {
+            if (preg_match('/\AINV'.$matches[1].'(\d+)\z/', DocumentNumbers::key($existing), $used)
+                && ltrim($used[1], '0') === $sequence) {
+                throw ValidationException::withMessages(['invoice_number' => 'Nomor '.$number.' sudah digunakan. Pilih nomor lain atau gunakan Auto.']);
+            }
+        }
+        $numbers->reserve('invoice', $number);
+
+        return $number;
     }
 
     /**
