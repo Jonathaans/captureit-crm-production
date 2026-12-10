@@ -14,10 +14,12 @@ use Webkul\Admin\Http\Controllers\Invoice\FinancialReportController;
 use Webkul\Admin\Http\Controllers\Invoice\ProformaInvoiceController;
 use Webkul\Admin\Http\Middleware\InjectInternalCommunicationUi;
 use Webkul\Admin\Services\FinanceSalesDashboardService;
+use Webkul\Admin\Services\FinancialReportAuditDashboardService;
 use Webkul\Admin\Services\FinancialReportAuditService;
 use Webkul\Admin\Services\FlexibleQuoteBillingService;
 use Webkul\Admin\Services\InvoiceCancellationService;
 use Webkul\Admin\Services\InvoiceCorrectionService;
+use Webkul\Admin\Services\InvoiceManualSettlementService;
 use Webkul\Admin\Services\InvoiceReplacementService;
 use Webkul\Admin\Services\InvoiceVoidService;
 use Webkul\Admin\Services\OperationsDashboardService;
@@ -973,6 +975,178 @@ function invoiceCancellationInput(Invoice $invoice): array
         'acknowledge' => 1,
     ];
 }
+
+function invoiceReactivationFixture($test): Invoice
+{
+    $invoice = invoiceCancellationFixture($test);
+    (require base_path('database/migrations/2026_12_10_080000_allow_invoice_cancellation_history.php'))->up();
+    (require base_path('database/migrations/2026_09_01_130000_create_crm_hardening_core_tables.php'))->up();
+    paymentVoidLogin($test, ['invoices', 'invoices.view', 'invoices.cancel', 'invoices.event-status']);
+
+    return $invoice;
+}
+
+function invoiceReactivationInput(Invoice $invoice): array
+{
+    return [
+        'expected' => app(InvoiceCancellationService::class)->reactivationPreview($invoice->id)['fingerprint'],
+        'reason' => 'Pembatalan sebelumnya salah dipilih; tagihan ini masih berlaku.',
+        'acknowledge' => 1,
+    ];
+}
+
+describe('invoice reactivation', function () {
+    it('restores a cancelled event with its actual payment position and report totals', function (float $received, string $status) {
+        $invoice = invoiceReactivationFixture($this);
+        if ($received > 0) {
+            app(PaymentService::class)->addPayment($invoice, ['amount' => $received, 'paid_at' => '2026-09-30']);
+        }
+        DB::table('expenses')->insert(['invoice_id' => $invoice->id, 'amount' => 500000, 'expense_date' => '2026-10-12']);
+        if ($status === 'paid') {
+            DB::table('invoices')->where('id', $invoice->id)->update(['event_status' => 'cancel']);
+        } else {
+            $this->put(route('admin.invoices.event-status.update', $invoice->id), ['event_status' => 'cancel'])->assertRedirect()->assertSessionHasNoErrors();
+        }
+        $protected = invoiceVoidProtectedHistory();
+        $before = proformaFinancialData(['month' => 'all'])['financialSummary'];
+        $url = route('admin.invoices.reactivate.preview', $invoice->id);
+        $this->get(route('admin.invoices.show', $invoice->id))->assertOk()->assertSee($url, false);
+        $this->get($url)->assertOk()->assertSee('Aktifkan Kembali Invoice')->assertSee(strtoupper($status));
+        $this->post(route('admin.invoices.reactivate.store', $invoice->id), invoiceReactivationInput($invoice) + ['paid_amount' => 9999999, 'status' => 'paid'])
+            ->assertRedirect(route('admin.invoices.show', $invoice->id))->assertSessionHasNoErrors();
+        $restored = $invoice->fresh();
+        $after = proformaFinancialData(['month' => 'all'])['financialSummary'];
+        expect($restored->invoice_number)->toBe($invoice->invoice_number)->and($restored->event_status)->toBe('confirm')
+            ->and($restored->status)->toBe($status)->and((float) $restored->paid_amount)->toBe($received)
+            ->and((float) $restored->balance_due)->toBe(3750000.0 - $received)
+            ->and($before['invoiced'])->toBe(0.0)->and($after['invoiced'])->toBe(3750000.0)
+            ->and($after['outstanding'])->toBe(3750000.0 - $received)
+            ->and($after['received'])->toBe($before['received'])->and($after['expense'])->toBe(500000.0)
+            ->and(invoiceVoidProtectedHistory())->toBe($protected)
+            ->and(proformaFinancialCsv(['month' => 'all']))->toContain($invoice->invoice_number);
+        $audit = DB::table('crm_audit_logs')->where('action', 'invoice_reactivated')->first();
+        expect($audit->user_id)->toBe(7)->and(json_decode($audit->old_values, true)['event_status'])->toBe('cancel')
+            ->and(json_decode($audit->new_values, true)['event_status'])->toBe('confirm');
+        expect(app(FinancialReportAuditService::class)->audit(['year' => 2026], $invoice->invoice_number)['ok'])->toBeTrue();
+    })->with([[0.0, 'unpaid'], [1000000.0, 'partial'], [3750000.0, 'paid']]);
+
+    it('reverses financial cancellation and supports another cancellation cycle without changing old evidence', function () {
+        $invoice = invoiceReactivationFixture($this);
+        $service = app(InvoiceCancellationService::class);
+        $service->cancel($invoice->id, invoiceCancellationInput($invoice), 7);
+        $firstEvidence = (array) DB::table('crm_data_corrections')->first();
+        $this->post(route('admin.invoices.reactivate.store', $invoice->id), invoiceReactivationInput($invoice))->assertRedirect()->assertSessionHasNoErrors();
+        expect($invoice->fresh()->status)->toBe('unpaid')->and((float) $invoice->fresh()->balance_due)->toBe(3750000.0)
+            ->and((array) DB::table('crm_data_corrections')->where('id', $firstEvidence['id'])->first())->toBe($firstEvidence);
+        $service->cancel($invoice->id, array_replace(invoiceCancellationInput($invoice), ['reason' => 'Tagihan kembali dibatalkan setelah diperiksa']), 7);
+        expect($invoice->fresh()->voidCorrection->reason)->toBe('Tagihan kembali dibatalkan setelah diperiksa');
+        $service->reactivate($invoice->id, invoiceReactivationInput($invoice), 7);
+        expect(DB::table('crm_data_corrections')->orderBy('id')->pluck('kind')->all())->toBe([
+            'invoice_cancel', 'invoice_reactivate', 'invoice_cancel', 'invoice_reactivate',
+        ])->and($invoice->fresh()->status)->toBe('unpaid');
+        $report = app(FinancialReportAuditService::class)->audit(['year' => 2026], $invoice->invoice_number);
+        expect($report['ok'])->toBeTrue()->and($report['invoice']['audit_kind'])->toBe('invoice_reactivate');
+        $dashboard = app(FinancialReportAuditDashboardService::class)->build(Request::create('/', 'GET', ['history_search' => $invoice->invoice_number]));
+        expect($dashboard['history']->total())->toBe(4)->and($dashboard['history']->first()->kind)->toBe('invoice_reactivate')
+            ->and($dashboard['history']->first()->actor_name)->toBe('Finance correction actor');
+        $migration = require base_path('database/migrations/2026_12_10_080000_allow_invoice_cancellation_history.php');
+        expect(fn () => $migration->down())->toThrow(RuntimeException::class)
+            ->and(DB::table('crm_data_corrections')->count())->toBe(4);
+    });
+
+    it('keeps a Finance manual settlement when reactivating an event', function () {
+        $invoice = invoiceReactivationFixture($this);
+        app(PaymentService::class)->addPayment($invoice, ['amount' => 1000000, 'paid_at' => '2026-10-10']);
+        app(InvoiceManualSettlementService::class)->close($invoice->id, 2750000, 'Sisa ditutup atas persetujuan Finance', 7);
+        DB::table('invoices')->where('id', $invoice->id)->update(['event_status' => 'cancel']);
+        app(InvoiceCancellationService::class)->reactivate($invoice->id, invoiceReactivationInput($invoice), 7);
+        expect($invoice->fresh()->status)->toBe('paid')->and((float) $invoice->fresh()->balance_due)->toBe(0.0)
+            ->and((float) $invoice->fresh()->paid_amount)->toBe(1000000.0)->and((float) Payment::sum('amount'))->toBe(1000000.0)
+            ->and((float) $invoice->fresh()->manual_settlement_amount)->toBe(2750000.0);
+    });
+
+    it('blocks conflicting invoices proformas replacements closed periods and unknown voids', function (string $blocker) {
+        $invoice = invoiceReactivationFixture($this);
+        DB::table('invoices')->where('id', $invoice->id)->update(['event_status' => 'cancel']);
+        if (in_array($blocker, ['same DP', 'full payment', 'different settlement'], true)) {
+            $other = $invoice->replicate()->forceFill(['invoice_number' => 'INV-OTHER', 'event_status' => 'confirm']);
+            $other->billing_type = match ($blocker) {
+                'same DP' => 'down_payment', 'full payment' => 'full_payment', default => 'settlement'
+            };
+            $other->save();
+        } elseif ($blocker === 'proforma') {
+            $this->billing->createFromQuote($this->quote->fresh(), $this->input);
+        } elseif ($blocker === 'closed period') {
+            DB::table('financial_period_locks')->insert(['period' => '2026-10', 'starts_at' => '2026-10-01', 'ends_at' => '2026-10-31']);
+        } elseif ($blocker === 'replacement') {
+            $replacement = Invoice::create(['invoice_number' => 'INV-REPLACEMENT', 'quote_id' => $invoice->quote_id, 'status' => 'unpaid', 'event_status' => 'confirm']);
+            DB::table('invoices')->where('id', $invoice->id)->update(['replaced_by_invoice_id' => $replacement->id]);
+        } elseif ($blocker === 'unknown void') {
+            DB::table('invoices')->where('id', $invoice->id)->update(['status' => 'void', 'balance_due' => 0]);
+        } elseif ($blocker === 'ledger mismatch') {
+            DB::table('payments')->insert(['invoice_id' => $invoice->id, 'amount' => 1, 'paid_at' => '2026-10-10']);
+        }
+        $before = $invoice->fresh()->getAttributes();
+        $preview = app(InvoiceCancellationService::class)->reactivationPreview($invoice->id);
+        expect($preview['blockers'])->not->toBeEmpty();
+        $this->postJson(route('admin.invoices.reactivate.store', $invoice->id), invoiceReactivationInput($invoice))
+            ->assertUnprocessable()->assertJsonValidationErrors('reactivation');
+        expect($invoice->fresh()->getAttributes())->toBe($before)->and(DB::table('crm_data_corrections')->count())->toBe(0);
+    })->with(['same DP', 'full payment', 'different settlement', 'proforma', 'closed period', 'replacement', 'unknown void', 'ledger mismatch']);
+
+    it('requires an active DP before restoring its settlement and permits the valid DP settlement pair', function () {
+        $dp = invoiceReactivationFixture($this);
+        $settlement = $dp->replicate()->forceFill(['invoice_number' => 'INV-SETTLEMENT', 'billing_type' => 'settlement', 'dp_invoice_id' => $dp->id]);
+        $settlement->save();
+        $service = app(InvoiceCancellationService::class);
+        $service->cancel($settlement->id, invoiceCancellationInput($settlement), 7);
+        $service->cancel($dp->id, invoiceCancellationInput($dp), 7);
+        $this->postJson(route('admin.invoices.reactivate.store', $settlement->id), invoiceReactivationInput($settlement))->assertUnprocessable();
+        $service->reactivate($dp->id, invoiceReactivationInput($dp), 7);
+        $service->reactivate($settlement->id, invoiceReactivationInput($settlement), 7);
+        expect($settlement->fresh()->dp_invoice_id)->toBe($dp->id)->and($dp->fresh()->status)->toBe('unpaid')
+            ->and($settlement->fresh()->status)->toBe('unpaid')->and(proformaFinancialData()['financialSummary']['invoiced'])->toBe(7500000.0);
+    });
+
+    it('rejects stale reactivation previews and repeated requests', function () {
+        $invoice = invoiceReactivationFixture($this);
+        DB::table('invoices')->where('id', $invoice->id)->update(['event_status' => 'cancel']);
+        $input = invoiceReactivationInput($invoice);
+        DB::table('expenses')->insert(['invoice_id' => $invoice->id, 'amount' => 100, 'expense_date' => '2026-10-12']);
+        $this->postJson(route('admin.invoices.reactivate.store', $invoice->id), $input)->assertUnprocessable()->assertJsonValidationErrors('expected');
+        $input = invoiceReactivationInput($invoice);
+        $this->postJson(route('admin.invoices.reactivate.store', $invoice->id), $input)->assertRedirect();
+        $this->postJson(route('admin.invoices.reactivate.store', $invoice->id), $input)->assertUnprocessable();
+        expect(DB::table('crm_data_corrections')->count())->toBe(1);
+    });
+
+    it('requires the cancellation ACL and directs the old event form through the reviewed reactivation flow', function () {
+        $invoice = invoiceReactivationFixture($this);
+        DB::table('invoices')->where('id', $invoice->id)->update(['event_status' => 'cancel']);
+        paymentVoidLogin($this, ['invoices', 'invoices.view', 'invoices.event-status']);
+        $this->getJson(route('admin.invoices.reactivate.preview', $invoice->id))->assertUnauthorized();
+        $this->postJson(route('admin.invoices.reactivate.store', $invoice->id), invoiceReactivationInput($invoice))->assertUnauthorized();
+        $this->get(route('admin.invoices.show', $invoice->id))->assertOk()->assertDontSee('Aktifkan Kembali Invoice');
+        $this->put(route('admin.invoices.event-status.update', $invoice->id), ['event_status' => 'confirm'])
+            ->assertRedirect(route('admin.invoices.reactivate.preview', $invoice->id));
+        expect($invoice->fresh()->event_status)->toBe('cancel');
+        paymentVoidLogin($this, ['invoices', 'invoices.cancel']);
+        $this->postJson(route('admin.invoices.reactivate.store', $invoice->id), invoiceReactivationInput($invoice))->assertForbidden();
+    });
+
+    it('rolls back reactivation and both audit records if a write fails', function (string $trigger) {
+        $invoice = invoiceReactivationFixture($this);
+        DB::table('invoices')->where('id', $invoice->id)->update(['event_status' => 'cancel']);
+        DB::unprepared($trigger);
+        expect(fn () => app(InvoiceCancellationService::class)->reactivate($invoice->id, invoiceReactivationInput($invoice), 7))->toThrow(QueryException::class);
+        expect($invoice->fresh()->event_status)->toBe('cancel')->and(DB::table('crm_data_corrections')->count())->toBe(0)
+            ->and(DB::table('crm_audit_logs')->where('action', 'invoice_reactivated')->count())->toBe(0);
+    })->with([
+        "CREATE TRIGGER fail_restore BEFORE UPDATE ON invoices WHEN NEW.event_status = 'confirm' BEGIN SELECT RAISE(ABORT, 'fail invoice'); END",
+        "CREATE TRIGGER fail_restore BEFORE INSERT ON crm_data_corrections BEGIN SELECT RAISE(ABORT, 'fail correction'); END",
+        "CREATE TRIGGER fail_restore BEFORE INSERT ON crm_audit_logs WHEN NEW.action = 'invoice_reactivated' BEGIN SELECT RAISE(ABORT, 'fail audit'); END",
+    ]);
+});
 
 describe('invoice cancellation', function () {
     it('cancels one duplicate through admin and removes only its billing from every report and export', function () {

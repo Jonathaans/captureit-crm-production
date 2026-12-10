@@ -176,7 +176,7 @@
     @endif
 
     <div id="financial-audit-history" class="mt-6 border-t pt-5 dark:border-gray-800">
-        <h3 class="text-lg font-bold">Riwayat Pembatalan &amp; Void Invoice</h3>
+        <h3 class="text-lg font-bold">Riwayat Pembatalan &amp; Void Invoice / Pengaktifan Kembali</h3>
         <p class="mt-1 text-sm text-gray-500">Seluruh tanggal tindakan, terpisah dari filter periode laporan di atas. Menampilkan {{ $auditHistory->total() }} catatan; nominal dan piutang sebelum berasal dari snapshot saat tindakan.</p>
         <form method="GET" action="{{ route('admin.operations-dashboard.index') }}#financial-audit-history" class="audit-actions">
             @foreach ($auditQuery as $key => $value)
@@ -195,7 +195,7 @@
                     @forelse ($auditHistory as $entry)
                         <tr>
                             <td>#{{ $entry->id }}<div class="mt-1 text-xs">{{ $entry->created_at }}</div></td>
-                            <td><strong>{{ $entry->invoice_number }}</strong><div class="mt-1 text-xs">{{ $entry->kind === 'invoice_cancel' ? 'Batalkan Invoice' : 'Void invoice & pembayaran salah input' }}</div><div class="mt-1 text-xs">Sekarang: {{ strtoupper($entry->current_status ?? 'dokumen tidak tersedia') }}</div></td>
+                            <td><strong>{{ $entry->invoice_number }}</strong><div class="mt-1 text-xs">{{ match ($entry->kind) { 'invoice_cancel' => 'Batalkan Invoice', 'invoice_reactivate' => 'Aktifkan Kembali Invoice', default => 'Void invoice & pembayaran salah input' } }}</div><div class="mt-1 text-xs">Sekarang: {{ strtoupper($entry->current_status ?? 'dokumen tidak tersedia') }}</div></td>
                             <td>{{ $entry->actor_name ?? 'Pengguna tidak tersedia' }}<div class="mt-1 text-xs text-gray-500">ID {{ $entry->actor_id }}</div></td>
                             <td class="audit-reason">{{ $entry->reason }}</td>
                             <td>

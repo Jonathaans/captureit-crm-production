@@ -174,7 +174,8 @@ class FinancialReportAuditService
         if (! $invoice) {
             throw ValidationException::withMessages(['invoice' => 'Nomor invoice tidak ditemukan.']);
         }
-        $audit = DB::table('crm_data_corrections')->where('invoice_number', $number)->whereIn('kind', ['invoice_cancel', 'invoice_void'])->first();
+        $audit = DB::table('crm_data_corrections')->where('invoice_number', $number)
+            ->whereIn('kind', ['invoice_cancel', 'invoice_void', 'invoice_reactivate'])->orderByDesc('id')->first();
         $before = $audit ? json_decode($audit->snapshot, true, 512, JSON_THROW_ON_ERROR)['invoice'] : null;
 
         return [

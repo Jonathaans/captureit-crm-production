@@ -193,7 +193,7 @@ class Invoice extends Model implements InvoiceContract
     public function voidCorrection()
     {
         return $this->hasOne(InvoiceVoidRecord::class, 'invoice_number', 'invoice_number')
-            ->whereIn('kind', ['invoice_void', 'invoice_cancel']);
+            ->whereIn('kind', ['invoice_void', 'invoice_cancel'])->orderByDesc('id');
     }
 
     public function expenses()

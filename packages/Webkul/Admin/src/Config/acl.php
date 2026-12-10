@@ -133,8 +133,8 @@ return [
         'sort' => 3,
     ], [
         'key' => 'invoices.cancel',
-        'name' => 'Batalkan Invoice',
-        'route' => ['admin.invoices.cancel.preview', 'admin.invoices.cancel.store'],
+        'name' => 'Batalkan / Aktifkan Kembali Invoice',
+        'route' => ['admin.invoices.cancel.preview', 'admin.invoices.cancel.store', 'admin.invoices.reactivate.preview', 'admin.invoices.reactivate.store'],
         'sort' => 4,
     ], [
         /**

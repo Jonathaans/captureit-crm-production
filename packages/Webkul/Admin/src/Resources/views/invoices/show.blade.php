@@ -133,6 +133,13 @@
                 <a href="{{ route('admin.invoices.cancel.preview', $invoice->id) }}" class="secondary-button">Batalkan Invoice</a>
             @endif
 
+            @if (bouncer()->hasPermission('invoices.view') && bouncer()->hasPermission('invoices.cancel')
+                && ! $invoice->replaced_by_invoice_id
+                && (($invoice->status === 'void' && $invoice->voidCorrection?->kind === 'invoice_cancel')
+                    || (in_array($invoice->status, ['unpaid', 'partial', 'paid'], true) && in_array($invoice->event_status, ['cancel', 'cancelled', 'canceled'], true))))
+                <a href="{{ route('admin.invoices.reactivate.preview', $invoice->id) }}" class="primary-button">Aktifkan Kembali Invoice</a>
+            @endif
+
             @if ($invoice->quote)
                 <a
                     href="{{ route('admin.quotes.edit', $invoice->quote->id) }}"
@@ -366,7 +373,7 @@
             </div>
         </div>
 
-        @if ($invoice->status !== 'void')
+        @if ($invoice->status !== 'void' && ! in_array($invoice->event_status, ['cancel', 'cancelled', 'canceled'], true) && bouncer()->hasPermission('invoices.event-status'))
         <form
             method="POST"
             action="{{ route('admin.invoices.event-status.update', $invoice->id) }}"
