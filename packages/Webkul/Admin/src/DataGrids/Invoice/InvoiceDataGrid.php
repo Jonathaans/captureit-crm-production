@@ -18,6 +18,11 @@ class InvoiceDataGrid extends DataGrid
      */
     public function prepareQueryBuilder(): Builder
     {
+        $company = "COALESCE(NULLIF(TRIM(invoice_companies.name), ''), CASE"
+            ." WHEN COALESCE(NULLIF(TRIM(invoices.bill_to_person_name), ''), NULLIF(TRIM(invoices.bill_to_company_name), '')) IS NOT NULL"
+            ." THEN NULLIF(TRIM(invoices.bill_to_company_name), '')"
+            ." ELSE COALESCE(CASE WHEN invoices.person_id IS NULL THEN NULLIF(TRIM(quote_companies.name), '') END,"
+            ." NULLIF(TRIM(quotes.bill_to_company_name), ''), NULLIF(TRIM(quote_companies.name), '')) END)";
         $queryBuilder = DB::table('invoices')
             ->addSelect(
                 'invoices.id',
@@ -36,6 +41,7 @@ class InvoiceDataGrid extends DataGrid
 
                 'persons.id as person_id',
                 'persons.name as person_name',
+                DB::raw($company.' as company_name'),
 
                 'quotes.id as quote_id',
                 'quotes.quote_number'
@@ -57,7 +63,10 @@ class InvoiceDataGrid extends DataGrid
                 'invoices.quote_id',
                 '=',
                 'quotes.id'
-            );
+            )
+            ->leftJoin('organizations as invoice_companies', 'persons.organization_id', '=', 'invoice_companies.id')
+            ->leftJoin('persons as quote_persons', 'quotes.person_id', '=', 'quote_persons.id')
+            ->leftJoin('organizations as quote_companies', 'quote_persons.organization_id', '=', 'quote_companies.id');
 
         /**
          * Native DataGrid filter mapping.
@@ -131,6 +140,7 @@ $this->addFilter(
             'sales_person',
             'users.name'
         );
+        $this->addFilter('company_name', DB::raw($company));
 
         $this->addFilter(
             'issued_at',
@@ -258,6 +268,16 @@ $this->addColumn([
                     .e($row->person_name)
                     .'</a>';
             },
+        ]);
+
+        $this->addColumn([
+            'index' => 'company_name',
+            'label' => 'Company',
+            'type' => 'string',
+            'searchable' => true,
+            'sortable' => true,
+            'filterable' => true,
+            'closure' => fn ($row) => e($row->company_name ?: '-'),
         ]);
 
         /**

@@ -33,6 +33,8 @@ Route::controller(InvoiceReplacementController::class)->prefix('invoices')->grou
 });
 
 Route::controller(InvoiceCancellationController::class)->prefix('invoices')->group(function () {
+    Route::get('{id}/reactivate', 'reactivationPreview')->whereNumber('id')->name('admin.invoices.reactivate.preview');
+    Route::post('{id}/reactivate', 'reactivate')->whereNumber('id')->name('admin.invoices.reactivate.store');
     Route::get('{id}/cancel', 'preview')->whereNumber('id')->name('admin.invoices.cancel.preview');
     Route::post('{id}/cancel', 'store')->whereNumber('id')->name('admin.invoices.cancel.store');
 });

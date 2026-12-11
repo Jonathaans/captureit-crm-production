@@ -18,6 +18,7 @@ class QuoteDataGrid extends DataGrid
     public function prepareQueryBuilder(): Builder
     {
         $tablePrefix = DB::getTablePrefix();
+        $company = "COALESCE(NULLIF(TRIM(companies.name), ''), NULLIF(TRIM(quotes.bill_to_company_name), ''))";
 
         $queryBuilder = DB::table('quotes')
             ->addSelect(
@@ -37,6 +38,7 @@ class QuoteDataGrid extends DataGrid
 
                 'persons.id as person_id',
                 'persons.name as person_name',
+                DB::raw($company.' as company_name'),
 
                 'quotes.expired_at as expired_quotes'
             )
@@ -51,7 +53,8 @@ class QuoteDataGrid extends DataGrid
                 'quotes.person_id',
                 '=',
                 'persons.id'
-            );
+            )
+            ->leftJoin('organizations as companies', 'persons.organization_id', '=', 'companies.id');
 
         /**
          * User authorization filter.
@@ -105,6 +108,7 @@ class QuoteDataGrid extends DataGrid
             'person_name',
             'persons.name'
         );
+        $this->addFilter('company_name', DB::raw($company));
 
         $this->addFilter(
             'expired_at',
@@ -281,6 +285,16 @@ $this->addColumn([
                     .e($row->person_name)
                     .'</a>';
             },
+        ]);
+
+        $this->addColumn([
+            'index' => 'company_name',
+            'label' => 'Company',
+            'type' => 'string',
+            'searchable' => true,
+            'sortable' => true,
+            'filterable' => true,
+            'closure' => fn ($row) => e($row->company_name ?: '-'),
         ]);
 
         /**

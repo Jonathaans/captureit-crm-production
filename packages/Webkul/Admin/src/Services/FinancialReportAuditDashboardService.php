@@ -85,7 +85,7 @@ class FinancialReportAuditDashboardService
         $query = DB::table('crm_data_corrections as corrections')
             ->leftJoin('users', 'users.id', '=', 'corrections.actor_id')
             ->leftJoin('invoices', 'invoices.invoice_number', '=', 'corrections.invoice_number')
-            ->whereIn('corrections.kind', ['invoice_cancel', 'invoice_void']);
+            ->whereIn('corrections.kind', ['invoice_cancel', 'invoice_void', 'invoice_reactivate']);
         if ($search = $filters['history_search']) {
             $query->where(fn ($query) => $query->where('corrections.invoice_number', 'like', '%'.$search.'%')
                 ->orWhere('corrections.reason', 'like', '%'.$search.'%')->orWhere('users.name', 'like', '%'.$search.'%'));

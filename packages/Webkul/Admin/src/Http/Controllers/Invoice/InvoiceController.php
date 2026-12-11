@@ -1729,6 +1729,11 @@ if ($request->input('person_id') === '__new__') {
             $id
         );
 
+        if (in_array($invoice->event_status, ['cancel', 'cancelled', 'canceled'], true)
+            && $validated['event_status'] !== 'cancel') {
+            return redirect()->route('admin.invoices.reactivate.preview', $id);
+        }
+
         $invoice->update([
             'event_status' =>
                 $validated['event_status'],

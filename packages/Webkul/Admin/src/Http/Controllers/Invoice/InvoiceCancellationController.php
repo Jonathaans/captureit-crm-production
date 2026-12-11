@@ -11,6 +11,30 @@ use Webkul\Admin\Services\InvoiceCancellationService;
 
 class InvoiceCancellationController extends Controller
 {
+    public function reactivationPreview(int $id, InvoiceCancellationService $service): View
+    {
+        $this->assertPermission();
+
+        return view('admin::invoices.reactivate', ['preview' => $service->reactivationPreview($id)]);
+    }
+
+    public function reactivate(Request $request, int $id, InvoiceCancellationService $service): RedirectResponse
+    {
+        $this->assertPermission();
+        try {
+            $result = $service->reactivate($id, $request->only(['expected', 'reason', 'acknowledge']), (int) auth()->guard('user')->id());
+        } catch (ValidationException $e) {
+            if ($request->expectsJson()) {
+                throw $e;
+            }
+
+            return redirect()->route('admin.invoices.reactivate.preview', $id)->withErrors($e->errors())->withInput($request->only('reason'));
+        }
+
+        return redirect()->route('admin.invoices.show', $id)->with('success',
+            'Invoice '.$result['invoice_number'].' aktif kembali. Status pembayaran: '.strtoupper($result['status']).'. Audit #'.$result['audit_id'].'.');
+    }
+
     public function preview(int $id, InvoiceCancellationService $service): View
     {
         $this->assertPermission();
