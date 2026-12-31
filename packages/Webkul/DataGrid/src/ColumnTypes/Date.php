@@ -56,11 +56,11 @@ class Date extends Column
 
                 if ($from !== '' && $to !== '') {
                     $scopeQueryBuilder->whereBetween($this->columnName, [
-                        $from.' 00:00:01',
+                        $from,
                         $to.' 23:59:59',
                     ]);
                 } elseif ($from !== '') {
-                    $scopeQueryBuilder->where($this->columnName, '>=', $from.' 00:00:01');
+                    $scopeQueryBuilder->where($this->columnName, '>=', $from);
                 } elseif ($to !== '') {
                     $scopeQueryBuilder->where($this->columnName, '<=', $to.' 23:59:59');
                 }

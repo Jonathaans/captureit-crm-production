@@ -12,6 +12,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Prettus\Repository\Criteria\RequestCriteria;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Webkul\Admin\DataGrids\Quote\QuoteDataGrid;
@@ -56,9 +57,13 @@ class QuoteController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index(): View|JsonResponse
+    public function index(): View|JsonResponse|BinaryFileResponse
     {
-        if (request()->ajax()) {
+        if (request()->boolean('export')) {
+            request()->validate(['format' => ['required', 'in:csv,xls,xlsx']]);
+        }
+
+        if (request()->ajax() || request()->boolean('export')) {
             return datagrid(QuoteDataGrid::class)->process();
         }
 
